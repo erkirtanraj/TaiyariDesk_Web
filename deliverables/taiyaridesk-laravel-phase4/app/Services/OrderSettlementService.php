@@ -34,6 +34,21 @@ class OrderSettlementService
             if ((int) $order->final_paise !== $verifiedAmountPaise) {
                 throw new RuntimeException('Payment amount mismatch detected against server order total.');
             }
+
+            $payment = DB::table('payments')
+                ->where('order_id', $orderId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $payment) {
+                throw new RuntimeException('Payment record not found for this order.');
+            }
+            if ((int) $payment->amount_paise !== $verifiedAmountPaise) {
+                throw new RuntimeException('Payment amount mismatch detected against the payment record.');
+            }
+            if ($payment->status === 'failed' || $payment->status === 'cancelled' || $payment->status === 'refunded') {
+                throw new RuntimeException('This payment is not eligible for settlement.');
+            }
             if ($order->status === 'paid') {
                 $existingInvoice = DB::table('invoices')->where('order_id', $orderId)->first();
                 return [
@@ -44,7 +59,7 @@ class OrderSettlementService
             }
 
             DB::table('payments')
-                ->where('order_id', $orderId)
+                ->where('id', $payment->id)
                 ->update([
                     'gateway_payment_id' => $gatewayPaymentId,
                     'gateway_signature' => $gatewaySignature,
@@ -82,7 +97,8 @@ class OrderSettlementService
                     DB::table('course_enrollments')->updateOrInsert(
                         ['user_id' => $order->user_id, 'course_id' => $item->product_id],
                         [
-                            'enrollment_type' => 'paid',
+                            'enrollment_source' => 'razorpay_verified',
+                            'payment_order_ref' => $order->order_number,
                             'status' => 'active',
                             'enrolled_at' => now(),
                             'expires_at' => $item->validity_days ? now()->addDays((int) $item->validity_days) : null,
