@@ -130,7 +130,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       <button
                         type="button"
                         onClick={() => onNavigate({ type: 'auth', mode: 'register' })}
-                        className="font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        className="font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
                         {ctaLabel}
                         <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -139,7 +139,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       <button
                         type="button"
                         onClick={() => onNavigate({ type: 'exams' })}
-                        className="text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap cursor-pointer"
+                        className="text-red-700 hover:text-red-800 font-semibold whitespace-nowrap cursor-pointer"
                       >
                         {t(locale, 'navExams')} ({bootstrap.stats.exams})
                       </button>
@@ -173,31 +173,31 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                 </div>
               </div>
 
-              {/* Full-Width 4-Column KPI Strip Below Hero Split */}
-              <div className="mt-12 pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
-                <div>
-                  <p className="font-mono-num text-3xl font-semibold text-slate-900">
+              {/* Full-Width 4-Column RGB KPI Strip Below Hero Split */}
+              <div className="mt-12 pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+                <div className="bg-slate-50/70 border border-slate-200 rgb-top-blue rounded-xl p-4 sm:p-5">
+                  <p className="font-mono-num text-2xl sm:text-3xl font-bold text-blue-700">
                     {bootstrap.stats.categories}
                   </p>
-                  <p className="text-sm text-slate-600 mt-1">{t(locale, 'categoriesLabel')}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 no-justify">{t(locale, 'categoriesLabel')}</p>
                 </div>
-                <div>
-                  <p className="font-mono-num text-3xl font-semibold text-slate-900">
+                <div className="bg-slate-50/70 border border-slate-200 rgb-top-green rounded-xl p-4 sm:p-5">
+                  <p className="font-mono-num text-2xl sm:text-3xl font-bold text-emerald-700">
                     {bootstrap.stats.exams}
                   </p>
-                  <p className="text-sm text-slate-600 mt-1">{t(locale, 'examsLabel')}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 no-justify">{t(locale, 'examsLabel')}</p>
                 </div>
-                <div>
-                  <p className="font-mono-num text-3xl font-semibold text-slate-900">
+                <div className="bg-slate-50/70 border border-slate-200 rgb-top-red rounded-xl p-4 sm:p-5">
+                  <p className="font-mono-num text-2xl sm:text-3xl font-bold text-red-700">
                     {bootstrap.stats.subjects}
                   </p>
-                  <p className="text-sm text-slate-600 mt-1">{t(locale, 'subjectsLabel')}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 no-justify">{t(locale, 'subjectsLabel')}</p>
                 </div>
-                <div>
-                  <p className="font-mono-num text-3xl font-semibold text-slate-900">
+                <div className="bg-slate-50/70 border border-slate-200 rgb-top-blue rounded-xl p-4 sm:p-5">
+                  <p className="font-mono-num text-2xl sm:text-3xl font-bold text-slate-900">
                     {bootstrap.stats.topics}
                   </p>
-                  <p className="text-sm text-slate-600 mt-1">{t(locale, 'topicsLabel')}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 no-justify">{t(locale, 'topicsLabel')}</p>
                 </div>
               </div>
             </div>
@@ -226,32 +226,34 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
               </div>
 
               {/* Interactive Category Filter Segmented Control */}
-              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-200/70 rounded-lg w-fit mb-8">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCat('all')}
-                  className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    selectedCat === 'all'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t(locale, 'allCategories')}
-                </button>
-                {bootstrap.categories.map((cat) => (
+              <div className="responsive-scroll-row mb-8">
+                <div className="inline-flex items-center gap-1.5 p-1 bg-slate-200/70 rounded-lg">
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => setSelectedCat(cat.slug)}
+                    onClick={() => setSelectedCat('all')}
                     className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      selectedCat === cat.slug
-                        ? 'bg-white text-slate-900 shadow-xs'
+                      selectedCat === 'all'
+                        ? 'bg-blue-700 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {pickLocale(locale, cat.name_en, cat.name_hi)} ({cat.exam_count ?? 0})
+                    {t(locale, 'allCategories')}
                   </button>
-                ))}
+                  {bootstrap.categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCat(cat.slug)}
+                      className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        selectedCat === cat.slug
+                          ? 'bg-blue-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {pickLocale(locale, cat.name_en, cat.name_hi)} ({cat.exam_count ?? 0})
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Clean Exam Directory Cards (No Pill Sandwiches) */}
@@ -309,28 +311,30 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                 </div>
 
                 {/* Interactive Segmented Control */}
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
-                  {(
-                    [
-                      ['test_series', t(locale, 'tabTestSeries')],
-                      ['course', t(locale, 'tabCourses')],
-                      ['free_mock', t(locale, 'tabFreeMocks')],
-                      ['study_material', t(locale, 'tabStudyNotes')],
-                    ] as Array<[CatalogPreview['item_type'], string]>
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setCatalogTab(key)}
-                      className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        catalogTab === key
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="responsive-scroll-row">
+                  <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {(
+                      [
+                        ['test_series', t(locale, 'tabTestSeries')],
+                        ['course', t(locale, 'tabCourses')],
+                        ['free_mock', t(locale, 'tabFreeMocks')],
+                        ['study_material', t(locale, 'tabStudyNotes')],
+                      ] as Array<[CatalogPreview['item_type'], string]>
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setCatalogTab(key)}
+                        className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          catalogTab === key
+                            ? 'bg-emerald-700 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -498,8 +502,9 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
 
       case 'testimonials':
         return (
-          <section key="testimonials" className="py-16 bg-slate-900 text-slate-100">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <section key="testimonials" className="bg-slate-950 text-slate-100">
+            <div className="rgb-accent-bar" aria-hidden="true" />
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
                 <div className="max-w-2xl">
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white text-balance tracking-wide">
@@ -510,7 +515,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                 <button
                   type="button"
                   onClick={() => onNavigate({ type: 'auth', mode: 'register' })}
-                  className="px-5 py-2.5 text-sm font-semibold text-slate-900 bg-white rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-5 py-2.5 text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
                 >
                   {ctaLabel}
                 </button>
@@ -520,14 +525,14 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                 {bootstrap.testimonials.map((item) => (
                   <blockquote
                     key={item.id}
-                    className="bg-slate-800/80 border border-slate-700 rounded-xl p-6 flex flex-col justify-between gap-6"
+                    className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6"
                   >
                     <p className="text-sm text-slate-200 leading-relaxed">
                       “{pickLocale(locale, item.quote_en, item.quote_hi)}”
                     </p>
-                    <footer className="pt-4 border-t border-slate-700">
-                      <p className="font-semibold text-white text-sm">{item.student_name}</p>
-                      <p className="text-xs text-slate-300 mt-0.5">
+                    <footer className="pt-4 border-t border-slate-800">
+                      <p className="font-semibold text-white text-sm no-justify">{item.student_name}</p>
+                      <p className="text-xs text-emerald-400 font-medium mt-0.5">
                         {item.exam_cleared} · {item.rank_or_result}
                       </p>
                       <p className="text-xs text-slate-400 mt-0.5">{item.location}</p>
@@ -607,14 +612,16 @@ export function Footer({ bootstrap, locale, onChangeLocale, onNavigate }: Footer
   const s = bootstrap.settings;
   const brandName = s.brand_name || 'TaiyariDesk';
   const tagline = pickLocale(locale, s.brand_tagline_en, s.brand_tagline_hi);
+  const showRgbBar = s.show_rgb_bar !== '0';
 
   return (
-    <footer className="bg-slate-950 text-slate-300 border-t border-slate-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-4 gap-10">
+    <footer className="site-footer-themed">
+      {showRgbBar && <div className="rgb-accent-bar" aria-hidden="true" />}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
         <div className="space-y-3">
-          <p className="font-display text-lg font-bold text-white">{brandName}</p>
-          <p className="text-sm text-slate-400">{tagline}</p>
-          <p className="text-xs text-slate-400">{s.domain_name || 'taiyaridesk.in'}</p>
+          <p className="font-display text-lg font-bold text-white no-justify">{brandName}</p>
+          <p className="text-sm opacity-80 no-justify">{tagline}</p>
+          <p className="text-xs opacity-75 no-justify">{s.domain_name || 'taiyaridesk.in'}</p>
           <div className="pt-2 flex items-center gap-2">
             <button
               type="button"

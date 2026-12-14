@@ -472,34 +472,36 @@ export function TestSeriesCatalog({
                   No submissions recorded yet. Be the first candidate to set a benchmark score!
                 </p>
               ) : (
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
-                      <th className="py-2 pr-3">Rank</th>
-                      <th className="py-2 px-3">Candidate</th>
-                      <th className="py-2 px-3 text-right">Score</th>
-                      <th className="py-2 px-3 text-right">Accuracy</th>
-                      <th className="py-2 px-3 text-right">Percentile</th>
-                      <th className="py-2 pl-3 text-right">Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {lbModal.entries.map((row) => (
-                      <tr key={`${row.rank_position}-${row.display_name}`}>
-                        <td className="py-2.5 pr-3 font-mono-num font-bold text-slate-900">#{row.rank_position}</td>
-                        <td className="py-2.5 px-3 font-medium text-slate-800">{row.display_name}</td>
-                        <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900">
-                          {row.final_score}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono-num text-slate-700">{row.accuracy}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono-num text-blue-700">{row.percentile}%</td>
-                        <td className="py-2.5 pl-3 text-right font-mono-num text-slate-500">
-                          {formatDurationClock(row.time_taken_seconds)}
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs text-slate-500">
+                        <th className="py-2 pr-3">Rank</th>
+                        <th className="py-2 px-3">Candidate</th>
+                        <th className="py-2 px-3 text-right">Score</th>
+                        <th className="py-2 px-3 text-right">Accuracy</th>
+                        <th className="py-2 px-3 text-right">Percentile</th>
+                        <th className="py-2 pl-3 text-right">Time</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {lbModal.entries.map((row) => (
+                        <tr key={`${row.rank_position}-${row.display_name}`}>
+                          <td className="py-2.5 pr-3 font-mono-num font-bold text-slate-900">#{row.rank_position}</td>
+                          <td className="py-2.5 px-3 font-medium text-slate-800">{row.display_name}</td>
+                          <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-emerald-700">
+                            {row.final_score}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono-num text-slate-700">{row.accuracy}%</td>
+                          <td className="py-2.5 px-3 text-right font-mono-num text-blue-700">{row.percentile}%</td>
+                          <td className="py-2.5 pl-3 text-right font-mono-num text-slate-500">
+                            {formatDurationClock(row.time_taken_seconds)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

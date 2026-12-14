@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Layers,
   LogOut,
+  Palette,
   Search,
   Settings,
   Shield,
@@ -34,12 +35,14 @@ import type {
 import { AdminFinanceModules } from './AdminFinanceModules';
 import { AdminLmsModules } from './AdminLmsModules';
 import { AdminPhase2Modules, type AdminPhase2Tab } from './AdminPhase2Modules';
+import { AdminSettingsPanel } from './AdminSettingsPanel';
 
 interface AdminDashboardProps {
   user: AuthUser;
   locale: Locale;
   onChangeLocale: (loc: Locale) => void;
   onSettingsUpdated: () => void;
+  onLivePreviewSettings?: (draft: Record<string, string> | null) => void;
   onSignOut: () => void;
 }
 
@@ -64,6 +67,7 @@ export function AdminDashboard({
   locale,
   onChangeLocale,
   onSettingsUpdated,
+  onLivePreviewSettings,
   onSignOut,
 }: AdminDashboardProps) {
   const can = useCallback(
@@ -437,20 +441,6 @@ export function AdminDashboard({
     }
   };
 
-  const handleSaveSettings = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiRequest('/api/admin/settings', {
-        method: 'PUT',
-        body: { settings: settingsForm },
-      });
-      flash('ok', 'Brand & system settings saved and applied live.');
-      onSettingsUpdated();
-    } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Failed to save settings.');
-    }
-  };
-
   const handleDownloadSql = async () => {
     try {
       const token = getAuthToken();
@@ -483,7 +473,7 @@ export function AdminDashboard({
     { id: 'roles', label: locale === 'hi' ? 'भूमिकाएं और आरबीएसी' : 'Roles & RBAC', icon: Shield, visible: can('roles.view') || can('roles.manage') },
     { id: 'academics', label: locale === 'hi' ? 'परीक्षा पाठ्यक्रम' : 'Exam Taxonomy', icon: BookOpen, visible: can('academics.view') || can('academics.manage') },
     { id: 'cms', label: locale === 'hi' ? 'सीएमएस व होमपेज' : 'CMS & Homepage', icon: FileText, visible: can('cms.view') || can('cms.manage') },
-    { id: 'settings', label: locale === 'hi' ? 'ब्रांड और सेटिंग्स' : 'Brand & Settings', icon: Settings, visible: can('settings.view') || can('settings.manage') },
+    { id: 'settings', label: locale === 'hi' ? 'सेटिंग्स और थीम' : 'Settings & Theme', icon: Settings, visible: can('settings.view') || can('settings.manage') },
     { id: 'audit', label: locale === 'hi' ? 'ऑडिट लॉग' : 'Audit Logs', icon: Activity, visible: can('audit.view') },
     { id: 'deliverables', label: locale === 'hi' ? 'लारावेल व सीपैनल' : 'Laravel & cPanel', icon: FileCode2, visible: can('dashboard.view') },
   ];
@@ -495,31 +485,44 @@ export function AdminDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Admin Sidebar */}
         <aside className="lg:col-span-3 space-y-4">
-          <div className="bg-slate-900 text-white rounded-xl p-5">
-            <p className="text-xs text-slate-400">
-              Admin Console · {user.roles.join(', ')}
-            </p>
-            <h1 className="font-display text-lg font-bold mt-1 truncate">{user.name}</h1>
-            <p className="text-xs text-slate-400 truncate">{user.email}</p>
-            <div className="mt-4 pt-3 border-t border-slate-800 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onChangeLocale('en')}
-                className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
-                  locale === 'en' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeLocale('hi')}
-                className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
-                  locale === 'hi' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                हिन्दी
-              </button>
+          <div className="bg-slate-900 text-white rounded-xl overflow-hidden">
+            <div className="rgb-accent-bar" aria-hidden="true" />
+            <div className="p-5">
+              <p className="text-xs text-slate-400">
+                Admin Console · {user.roles.join(', ')}
+              </p>
+              <h1 className="font-display text-lg font-bold mt-1 truncate">{user.name}</h1>
+              <p className="text-xs text-slate-400 truncate">{user.email}</p>
+              {(can('settings.view') || can('settings.manage')) && (
+                <button
+                  type="button"
+                  onClick={() => setTab('settings')}
+                  className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  <span>{locale === 'hi' ? 'नेव बार, आइकन व रंग' : 'Nav Bar, Icons & Colors'}</span>
+                </button>
+              )}
+              <div className="mt-3 pt-3 border-t border-slate-800 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('en')}
+                  className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
+                    locale === 'en' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('hi')}
+                  className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
+                    locale === 'hi' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
             </div>
           </div>
 
@@ -594,22 +597,24 @@ export function AdminDashboard({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <section className="bg-white border border-slate-200 rounded-xl p-6">
                   <h2 className="font-display text-lg font-bold text-slate-900 mb-4">7-Role RBAC Distribution</h2>
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-xs text-slate-500">
-                        <th className="py-2">Role</th>
-                        <th className="py-2 text-right">Assigned Users</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {overview.roleBreakdown.map((r) => (
-                        <tr key={r.slug}>
-                          <td className="py-2.5 font-medium text-slate-800">{r.name_en}</td>
-                          <td className="py-2.5 text-right font-mono-num text-slate-900">{r.user_count}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-xs text-slate-500">
+                          <th className="py-2">Role</th>
+                          <th className="py-2 text-right">Assigned Users</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {overview.roleBreakdown.map((r) => (
+                          <tr key={r.slug}>
+                            <td className="py-2.5 font-medium text-slate-800">{r.name_en}</td>
+                            <td className="py-2.5 text-right font-mono-num text-slate-900">{r.user_count}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
 
                 <section className="bg-white border border-slate-200 rounded-xl p-6">
@@ -932,40 +937,42 @@ export function AdminDashboard({
                     </form>
                   )}
 
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <th className="py-2.5 px-3">Category (EN / HI)</th>
-                        <th className="py-2.5 px-3">Slug</th>
-                        <th className="py-2.5 px-3 text-right">Exams</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {academics.categories.map((c) => (
-                        <tr key={c.id}>
-                          <td className="py-3 px-3">
-                            <p className="font-semibold text-slate-900">{c.name_en}</p>
-                            <p className="text-xs text-slate-500">{c.name_hi}</p>
-                          </td>
-                          <td className="py-3 px-3 font-mono text-xs text-slate-600">{c.slug}</td>
-                          <td className="py-3 px-3 text-right font-mono-num">{c.exam_count ?? 0}</td>
-                          <td className="py-3 px-3 text-right">
-                            {can('academics.manage') && (
-                              <button
-                                type="button"
-                                aria-label={`Delete category ${c.name_en}`}
-                                onClick={() => handleDeleteAcademic('categories', c.id)}
-                                className="text-red-600 hover:text-red-800 p-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                          <th className="py-2.5 px-3">Category (EN / HI)</th>
+                          <th className="py-2.5 px-3">Slug</th>
+                          <th className="py-2.5 px-3 text-right">Exams</th>
+                          <th className="py-2.5 px-3 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {academics.categories.map((c) => (
+                          <tr key={c.id}>
+                            <td className="py-3 px-3">
+                              <p className="font-semibold text-slate-900 no-justify">{c.name_en}</p>
+                              <p className="text-xs text-slate-500">{c.name_hi}</p>
+                            </td>
+                            <td className="py-3 px-3 font-mono text-xs text-slate-600">{c.slug}</td>
+                            <td className="py-3 px-3 text-right font-mono-num">{c.exam_count ?? 0}</td>
+                            <td className="py-3 px-3 text-right">
+                              {can('academics.manage') && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete category ${c.name_en}`}
+                                  onClick={() => handleDeleteAcademic('categories', c.id)}
+                                  className="text-red-600 hover:text-red-800 p-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
               )}
 
@@ -1104,40 +1111,42 @@ export function AdminDashboard({
                     </form>
                   )}
 
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <th className="py-2.5 px-3">Subject</th>
-                        <th className="py-2.5 px-3">Examination</th>
-                        <th className="py-2.5 px-3 text-right">Topics</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {academics.subjects.map((s) => (
-                        <tr key={s.id}>
-                          <td className="py-3 px-3">
-                            <p className="font-semibold text-slate-900">{s.name_en}</p>
-                            <p className="text-xs text-slate-500">{s.name_hi}</p>
-                          </td>
-                          <td className="py-3 px-3 text-slate-600">{s.exam_name_en}</td>
-                          <td className="py-3 px-3 text-right font-mono-num">{s.topic_count ?? 0}</td>
-                          <td className="py-3 px-3 text-right">
-                            {can('academics.manage') && (
-                              <button
-                                type="button"
-                                aria-label={`Delete subject ${s.name_en}`}
-                                onClick={() => handleDeleteAcademic('subjects', s.id)}
-                                className="text-red-600 hover:text-red-800 p-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                          <th className="py-2.5 px-3">Subject</th>
+                          <th className="py-2.5 px-3">Examination</th>
+                          <th className="py-2.5 px-3 text-right">Topics</th>
+                          <th className="py-2.5 px-3 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {academics.subjects.map((s) => (
+                          <tr key={s.id}>
+                            <td className="py-3 px-3">
+                              <p className="font-semibold text-slate-900 no-justify">{s.name_en}</p>
+                              <p className="text-xs text-slate-500">{s.name_hi}</p>
+                            </td>
+                            <td className="py-3 px-3 text-slate-600">{s.exam_name_en}</td>
+                            <td className="py-3 px-3 text-right font-mono-num">{s.topic_count ?? 0}</td>
+                            <td className="py-3 px-3 text-right">
+                              {can('academics.manage') && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete subject ${s.name_en}`}
+                                  onClick={() => handleDeleteAcademic('subjects', s.id)}
+                                  className="text-red-600 hover:text-red-800 p-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
               )}
 
@@ -1335,77 +1344,21 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* 6. BRAND & SYSTEM SETTINGS */}
+          {/* 6. SETTINGS, HEADER MENU COLORS & THEME STUDIO */}
           {tab === 'settings' && (
-            <section className="bg-white border border-slate-200 rounded-xl p-6">
-              <h2 className="font-display text-xl font-bold text-slate-900 mb-1">
-                Brand Identity, Contact & SMTP Settings
-              </h2>
-              <p className="text-sm text-slate-600 mb-6">
-                Changes propagate dynamically across the public website, navigation, and dashboards without editing source code.
-              </p>
-
-              <form onSubmit={handleSaveSettings} className="space-y-5 max-w-3xl">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {[
-                    ['brand_name', 'Brand Name'],
-                    ['website_title', 'Website Title'],
-                    ['brand_tagline_en', 'Tagline (English)'],
-                    ['brand_tagline_hi', 'Tagline (Hindi)'],
-                    ['contact_email', 'Support Email'],
-                    ['contact_phone', 'Helpline Phone'],
-                    ['smtp_host', 'SMTP Host'],
-                    ['smtp_port', 'SMTP Port'],
-                  ].map(([key, label]) => (
-                    <div key={key}>
-                      <label htmlFor={`set-${key}`} className="block text-xs font-semibold text-slate-700 mb-1">
-                        {label}
-                      </label>
-                      <input
-                        id={`set-${key}`}
-                        value={settingsForm[key] || ''}
-                        onChange={(e) => setSettingsForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                        className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                  {[
-                    ['primary_color', 'Primary Brand Color'],
-                    ['secondary_color', 'Secondary Color'],
-                    ['accent_color', 'Accent Color'],
-                  ].map(([key, label]) => (
-                    <div key={key}>
-                      <label htmlFor={`set-${key}`} className="block text-xs font-semibold text-slate-700 mb-1">
-                        {label}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          id={`set-${key}`}
-                          type="color"
-                          value={settingsForm[key] || '#1d4ed8'}
-                          onChange={(e) => setSettingsForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                          className="h-9 w-12 rounded border border-slate-300 cursor-pointer"
-                        />
-                        <span className="font-mono text-xs text-slate-600">{settingsForm[key]}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {can('settings.manage') && (
-                  <button
-                    type="submit"
-                    style={{ backgroundColor: 'var(--brand-primary)' }}
-                    className="px-6 py-2.5 text-sm font-semibold text-white rounded-lg cursor-pointer"
-                  >
-                    Save System Settings
-                  </button>
-                )}
-              </form>
-            </section>
+            <AdminSettingsPanel
+              initialSettings={settingsForm}
+              canManage={can('settings.manage')}
+              locale={locale}
+              onSaved={(savedSettings) => {
+                setSettingsForm(savedSettings);
+                onSettingsUpdated();
+              }}
+              onLivePreview={(draft) => {
+                if (onLivePreviewSettings) onLivePreviewSettings(draft);
+              }}
+              onFlash={flash}
+            />
           )}
 
           {/* 7. AUDIT LOGS */}

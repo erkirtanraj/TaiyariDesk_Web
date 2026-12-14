@@ -1,10 +1,47 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #1d4ed8;
-  --brand-primary-hover: #1e40af;
+  /* Core Red, Green & Blue (RGB) Academic Palette (WCAG AA compliant) */
+  --rgb-red: #dc2626;
+  --rgb-red-deep: #991b1b;
+  --rgb-red-soft: #fef2f2;
+  --rgb-green: #15803d;
+  --rgb-green-deep: #166534;
+  --rgb-green-soft: #f0fdf4;
+  --rgb-blue: #1d4ed8;
+  --rgb-blue-deep: #1e40af;
+  --rgb-blue-soft: #eff6ff;
+  --rgb-stripe: linear-gradient(
+    90deg,
+    var(--rgb-red) 0% 33.333%,
+    var(--rgb-green) 33.333% 66.666%,
+    var(--rgb-blue) 66.666% 100%
+  );
+
+  /* Brand & Structural Tokens (60% neutral canvas, 30% slate structure, 10% RGB accents) */
+  --brand-primary: var(--rgb-blue);
+  --brand-primary-hover: var(--rgb-blue-deep);
   --brand-secondary: #0f172a;
-  --brand-accent: #d97706;
+  --brand-accent: var(--rgb-green);
+  --brand-danger: var(--rgb-red);
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --border-hairline: #e2e8f0;
+
+  /* Admin-customizable Header, Announcement, Footer & Layout Tokens */
+  --header-bg: #1e3a8a;
+  --header-text: #ffffff;
+  --header-active: #fde047;
+  --header-border: rgba(255, 255, 255, 0.14);
+  --header-cta-bg: #15803d;
+  --header-cta-text: #ffffff;
+  --announcement-bg: #1e3a8a;
+  --announcement-text: #ffffff;
+  --footer-bg: #020617;
+  --footer-text: #cbd5e1;
+  --body-text-align: justify;
+  --ui-radius: 12px;
+
   --font-display: 'Bricolage Grotesque', 'Noto Sans Devanagari', system-ui, sans-serif;
   --font-sans: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -14,10 +51,72 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    background-color: var(--surface-canvas);
+    color: var(--brand-secondary);
   }
 
-  h1, h2, h3, h4, .font-display {
+  body {
+    overflow-x: clip;
+    min-height: 100dvh;
+    background-color: var(--surface-canvas);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Responsive fluid heading scale to prevent overflow on narrow mobile screens */
+  main h1 {
+    font-size: clamp(1.625rem, 3.2vw + 0.85rem, 2.75rem);
+    line-height: 1.15;
+  }
+
+  main h2 {
+    font-size: clamp(1.25rem, 1.8vw + 0.75rem, 1.875rem);
+    line-height: 1.24;
+  }
+
+  /* Global Justified Body Prose across all pages (configurable via Admin Theme Settings) */
+  main p:not(.text-center):not(.text-right):not(.font-mono):not(.font-mono-num):not(.text-xs):not(.no-justify),
+  main blockquote p,
+  main li > p:not(.text-center):not(.text-right):not(.font-mono):not(.font-mono-num),
+  .text-justified {
+    text-align: var(--body-text-align, justify);
+    text-justify: inter-word;
+    hyphens: auto;
+    overflow-wrap: break-word;
+  }
+
+  /* Clean line wrapping on all paragraphs and descriptions on small screens */
+  p,
+  li,
+  dd,
+  dt,
+  td,
+  th {
+    overflow-wrap: break-word;
+  }
+
+  /* Responsive tables across all dashboards and exam views */
+  table {
+    width: 100%;
+    border-collapse: collapse;
   }
 
   .font-mono-num {
@@ -29,22 +128,189 @@
     font-variant-numeric: tabular-nums;
   }
 
+  button,
+  a {
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--brand-primary);
+    outline: 2px solid var(--rgb-blue);
     outline-offset: 2px;
   }
+
+  /* Subtle RGB-tinted interactive card refinement across pages */
+  main article,
+  main section > .rounded-xl.border.bg-white {
+    transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  main article:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 6px 20px -12px rgba(29, 78, 216, 0.18);
+  }
+}
+
+/* Sharp geometric 3-segment Red / Green / Blue brand stripe */
+.rgb-accent-bar {
+  height: 3px;
+  width: 100%;
+  background: var(--rgb-stripe);
+}
+
+/* Crisp semantic RGB top-rule accents for KPI tiles & highlighted panels */
+.rgb-top-red {
+  border-top: 2px solid var(--rgb-red);
+}
+
+.rgb-top-green {
+  border-top: 2px solid var(--rgb-green);
+}
+
+.rgb-top-blue {
+  border-top: 2px solid var(--rgb-blue);
+}
+
+/* Accessible high-contrast RGB semantic buttons */
+.rgb-btn-blue {
+  background-color: var(--rgb-blue);
+  color: #ffffff;
+}
+.rgb-btn-blue:hover {
+  background-color: var(--rgb-blue-deep);
+}
+
+.rgb-btn-green {
+  background-color: var(--rgb-green);
+  color: #ffffff;
+}
+.rgb-btn-green:hover {
+  background-color: var(--rgb-green-deep);
+}
+
+.rgb-btn-red {
+  background-color: var(--rgb-red);
+  color: #ffffff;
+}
+.rgb-btn-red:hover {
+  background-color: var(--rgb-red-deep);
+}
+
+/* Dynamic Admin-Customizable Header, Menu, Announcement & Footer Styling */
+.site-header-themed {
+  background-color: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 1px solid var(--header-border);
+}
+
+.site-brand-link {
+  color: var(--header-text);
+}
+.site-brand-link:hover {
+  color: var(--header-active);
+}
+
+.site-nav-link {
+  color: var(--header-text);
+  border-bottom: 2px solid transparent;
+}
+.site-nav-link:hover {
+  color: var(--header-active);
+}
+
+.site-nav-link-active {
+  color: var(--header-active);
+  border-bottom: 2px solid var(--header-active);
+  font-weight: 600;
+}
+
+.site-header-cta {
+  background-color: var(--header-cta-bg);
+  color: var(--header-cta-text);
+}
+.site-header-cta:hover {
+  opacity: 0.92;
+}
+
+.site-mobile-menu-btn {
+  color: var(--header-text);
+}
+.site-mobile-menu-btn:hover {
+  color: var(--header-active);
+}
+
+.site-mobile-drawer {
+  background-color: var(--header-bg);
+  border-bottom: 1px solid var(--header-border);
+}
+
+.site-mobile-link {
+  color: var(--header-text);
+}
+.site-mobile-link:hover {
+  color: var(--header-active);
+}
+.site-mobile-link-active {
+  color: var(--header-active);
+  font-weight: 600;
+  border-left: 3px solid var(--header-active);
+}
+
+.site-announcement-bar {
+  background-color: var(--announcement-bg);
+  color: var(--announcement-text);
+}
+
+.site-footer-themed {
+  background-color: var(--footer-bg);
+  color: var(--footer-text);
+}
+
+/* Responsive horizontal scroll helper for wide segmented filter strips on phones */
+.responsive-scroll-row {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
 }
 
 .text-balance {
   text-wrap: balance;
 }
 
+/* Mobile-first ergonomic spacing & touch target enhancements (< 640px) */
+@media (max-width: 639px) {
+  /* Guarantee comfortable touch targets on primary interactive controls */
+  header button,
+  nav button,
+  form button[type="submit"] {
+    min-height: 42px;
+  }
+
+  /* Keep tables cleanly scannable inside their scroll wrappers on phones */
+  th,
+  td {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    white-space: nowrap;
+  }
+
+  td p,
+  td .wrap-cell {
+    white-space: normal;
+    min-width: 12rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

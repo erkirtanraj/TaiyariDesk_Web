@@ -13,6 +13,7 @@ import { CartCheckoutView, StorefrontView } from './components/StorefrontAndChec
 import { StudentDashboard } from './components/StudentDashboard';
 import { TestSeriesCatalog } from './components/TestSeriesCatalog';
 import { apiRequest, setAuthToken } from './lib/api';
+import { applyThemeToDocument, mergeSiteSettings } from './lib/themeSettings';
 import type { AuthUser, Locale, PublicBootstrap } from './types';
 
 function isGlobalAdminUser(u: AuthUser | null): boolean {
@@ -37,6 +38,7 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>('en');
   const [view, setView] = useState<AppView>({ type: 'home' });
   const [referralCodeParam, setReferralCodeParam] = useState<string>('');
+  const [previewSettings, setPreviewSettings] = useState<Record<string, string> | null>(null);
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
@@ -54,16 +56,12 @@ export default function App() {
         apiRequest<{ adminSetupRequired: boolean; user: AuthUser | null }>('/api/auth/status'),
       ]);
       setBootstrap(pub);
+      setPreviewSettings(null);
       setAdminSetupRequired(authStatus.adminSetupRequired);
       if (authStatus.user) {
         setUser(authStatus.user);
       }
-
-      const root = document.documentElement;
-      if (pub.settings.primary_color) root.style.setProperty('--brand-primary', pub.settings.primary_color);
-      if (pub.settings.secondary_color) root.style.setProperty('--brand-secondary', pub.settings.secondary_color);
-      if (pub.settings.accent_color) root.style.setProperty('--brand-accent', pub.settings.accent_color);
-      if (pub.settings.website_title) document.title = pub.settings.website_title;
+      applyThemeToDocument(pub.settings);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to TaiyariDesk server.');
     }
@@ -72,6 +70,11 @@ export default function App() {
   useEffect(() => {
     loadBootstrap();
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!bootstrap) return;
+    applyThemeToDocument(previewSettings || bootstrap.settings);
+  }, [bootstrap, previewSettings]);
 
   // SEO robots directive: noindex private student/instructor/admin/classroom/checkout screens
   useEffect(() => {
@@ -173,14 +176,20 @@ export default function App() {
     );
   }
 
-  const brandName = bootstrap.settings.brand_name || 'TaiyariDesk';
+  const activeRawSettings = previewSettings || bootstrap.settings;
+  const effectiveTheme = mergeSiteSettings(activeRawSettings);
+  const brandName = effectiveTheme.brand_name || 'TaiyariDesk';
   const isDistractionFreeCbt = view.type === 'cbt';
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      className="min-h-screen flex flex-col text-slate-900"
+      style={{ backgroundColor: 'var(--surface-canvas)' }}
+    >
       {!isDistractionFreeCbt && (
         <Navbar
           brandName={brandName}
+          themeSettings={effectiveTheme}
           locale={locale}
           user={user}
           currentView={view}
@@ -332,6 +341,7 @@ export default function App() {
             locale={locale}
             onChangeLocale={setLocale}
             onSettingsUpdated={loadBootstrap}
+            onLivePreviewSettings={setPreviewSettings}
             onSignOut={handleSignOut}
           />
         )}
@@ -339,7 +349,7 @@ export default function App() {
 
       {!isDistractionFreeCbt && (
         <Footer
-          bootstrap={bootstrap}
+          bootstrap={{ ...bootstrap, settings: activeRawSettings }}
           locale={locale}
           onChangeLocale={setLocale}
           onNavigate={handleNavigate}

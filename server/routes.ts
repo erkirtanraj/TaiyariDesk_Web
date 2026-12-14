@@ -10,11 +10,18 @@ import {
   hasPermission,
   sanitizeHexColor,
   sanitizeSlug,
+  sanitizeUrl,
   validateEmail,
   validatePasswordStrength,
   verifyPassword,
 } from './security.ts';
 import { attributeReferralOnRegistration } from './phase4Routes.ts';
+import {
+  DEFAULT_NAV_ITEMS,
+  sanitizeNavIcon,
+  sanitizeNavItems,
+  serializeNavItems,
+} from '../src/lib/navConfig.ts';
 
 export interface AuthUser {
   id: number;
@@ -190,6 +197,24 @@ function getSettingsMap(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const r of rows) out[r.setting_key] = r.setting_value;
   return out;
+}
+
+const PRIVATE_SETTING_KEYS = new Set([
+  'smtp_host',
+  'smtp_port',
+  'smtp_from_name',
+  'smtp_from_email',
+]);
+
+function getPublicSettingsMap(): Record<string, string> {
+  const all = getSettingsMap();
+  const pub: Record<string, string> = {};
+  for (const [k, v] of Object.entries(all)) {
+    if (!PRIVATE_SETTING_KEYS.has(k)) {
+      pub[k] = v;
+    }
+  }
+  return pub;
 }
 
 export function createApiRouter() {
@@ -668,7 +693,7 @@ export function createApiRouter() {
   // ---------------------------------------------------------------------------
   router.get('/public/bootstrap', (_req, res) => {
     const db = getDb();
-    const settings = getSettingsMap();
+    const settings = getPublicSettingsMap();
     const sections = db
       .prepare('SELECT * FROM homepage_sections WHERE is_active = 1 ORDER BY sort_order ASC')
       .all();
@@ -1709,10 +1734,29 @@ export function createApiRouter() {
     return res.json({ ok: true });
   });
 
-  // Brand & System Settings
+  // Brand, Header Appearance & System Settings
   router.get('/admin/settings', requirePermission(['settings.view', 'settings.manage']), (_req, res) => {
     res.json({ settings: getSettingsMap() });
   });
+
+  const HEX_COLOR_DEFAULTS: Record<string, string> = {
+    primary_color: '#1d4ed8',
+    secondary_color: '#0f172a',
+    accent_color: '#15803d',
+    rgb_red_color: '#dc2626',
+    rgb_green_color: '#15803d',
+    rgb_blue_color: '#1d4ed8',
+    canvas_bg_color: '#f8fafc',
+    header_bg_color: '#1e3a8a',
+    header_text_color: '#ffffff',
+    header_active_color: '#fde047',
+    header_cta_bg_color: '#15803d',
+    header_cta_text_color: '#ffffff',
+    announcement_bg_color: '#0f172a',
+    announcement_text_color: '#ffffff',
+    footer_bg_color: '#020617',
+    footer_text_color: '#cbd5e1',
+  };
 
   router.put('/admin/settings', requirePermission('settings.manage'), (req: AuthedRequest, res) => {
     const allowedKeys = [
@@ -1721,9 +1765,37 @@ export function createApiRouter() {
       'brand_tagline_hi',
       'website_title',
       'domain_name',
+      'logo_url',
+      'brand_icon',
+      'brand_icon_style',
       'primary_color',
       'secondary_color',
       'accent_color',
+      'rgb_red_color',
+      'rgb_green_color',
+      'rgb_blue_color',
+      'canvas_bg_color',
+      'header_bg_color',
+      'header_text_color',
+      'header_active_color',
+      'header_cta_bg_color',
+      'header_cta_text_color',
+      'header_sticky',
+      'show_rgb_bar',
+      'show_nav_icons',
+      'nav_icon_position',
+      'nav_layout',
+      'nav_items_json',
+      'announcement_enabled',
+      'announcement_text_en',
+      'announcement_text_hi',
+      'announcement_bg_color',
+      'announcement_text_color',
+      'footer_bg_color',
+      'footer_text_color',
+      'body_text_align',
+      'font_scale',
+      'ui_radius',
       'contact_email',
       'contact_phone',
       'contact_address_en',
@@ -1735,7 +1807,7 @@ export function createApiRouter() {
       'seo_meta_description_en',
       'seo_meta_description_hi',
     ];
-    const updates = req.body?.settings || {};
+    const updates = req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {};
     const db = getDb();
     const upsert = db.prepare(
       `INSERT INTO settings (setting_key, setting_group, setting_value, updated_at)
@@ -1747,10 +1819,41 @@ export function createApiRouter() {
     try {
       for (const key of allowedKeys) {
         if (updates[key] === undefined) continue;
-        let val = String(updates[key]).trim().slice(0, 400);
-        if (key === 'primary_color') val = sanitizeHexColor(val, '#1d4ed8');
-        if (key === 'secondary_color') val = sanitizeHexColor(val, '#0f172a');
-        if (key === 'accent_color') val = sanitizeHexColor(val, '#d97706');
+        const maxLen = key === 'nav_items_json' ? 4000 : 400;
+        let val = String(updates[key]).trim().slice(0, maxLen);
+
+        if (key in HEX_COLOR_DEFAULTS) {
+          val = sanitizeHexColor(val, HEX_COLOR_DEFAULTS[key]);
+        } else if (key === 'logo_url') {
+          val = val ? sanitizeUrl(val) || '' : '';
+        } else if (key === 'brand_icon') {
+          val = sanitizeNavIcon(val, 'graduation-cap');
+        } else if (key === 'brand_icon_style') {
+          val = val === 'plain' ? 'plain' : 'badge';
+        } else if (
+          key === 'header_sticky' ||
+          key === 'show_rgb_bar' ||
+          key === 'show_nav_icons' ||
+          key === 'announcement_enabled'
+        ) {
+          val = val === '1' || val === 'true' ? '1' : '0';
+        } else if (key === 'nav_icon_position') {
+          val = val === 'top' ? 'top' : 'left';
+        } else if (key === 'nav_layout') {
+          val = val === 'left' || val === 'right' ? val : 'center';
+        } else if (key === 'nav_items_json') {
+          val = serializeNavItems(sanitizeNavItems(val));
+        } else if (key === 'body_text_align') {
+          val = val === 'left' ? 'left' : 'justify';
+        } else if (key === 'font_scale') {
+          val = val === 'compact' || val === 'comfortable' ? val : 'normal';
+        } else if (key === 'ui_radius') {
+          val = val === 'sharp' || val === 'soft' ? val : 'rounded';
+        } else if (key === 'smtp_port') {
+          const parsedPort = Number(val);
+          val = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? String(parsedPort) : '587';
+        }
+
         upsert.run(key, val);
       }
       logAudit(db, {
@@ -1759,7 +1862,7 @@ export function createApiRouter() {
         action: 'settings.updated',
         entityType: 'settings',
         entityId: 'system',
-        details: 'Updated brand/system settings.',
+        details: 'Updated appearance, nav bar, icons, and system settings.',
         ipAddress: getClientIp(req),
       });
       db.exec('COMMIT');
@@ -1767,6 +1870,50 @@ export function createApiRouter() {
     } catch {
       db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Failed to save settings.' });
+    }
+  });
+
+  router.post('/admin/settings/reset-theme', requirePermission('settings.manage'), (req: AuthedRequest, res) => {
+    const db = getDb();
+    const themeDefaults: Record<string, string> = {
+      ...HEX_COLOR_DEFAULTS,
+      header_sticky: '1',
+      show_rgb_bar: '1',
+      brand_icon: 'graduation-cap',
+      brand_icon_style: 'badge',
+      show_nav_icons: '1',
+      nav_icon_position: 'left',
+      nav_layout: 'center',
+      nav_items_json: serializeNavItems(DEFAULT_NAV_ITEMS),
+      announcement_enabled: '0',
+      body_text_align: 'justify',
+      font_scale: 'normal',
+      ui_radius: 'rounded',
+    };
+    const upsert = db.prepare(
+      `INSERT INTO settings (setting_key, setting_group, setting_value, updated_at)
+       VALUES (?, 'appearance', ?, datetime('now'))
+       ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
+    );
+    db.exec('BEGIN');
+    try {
+      for (const [k, v] of Object.entries(themeDefaults)) {
+        upsert.run(k, v);
+      }
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'settings.theme_reset',
+        entityType: 'settings',
+        entityId: 'appearance',
+        details: 'Reset header menu & appearance theme settings to defaults.',
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true, settings: getSettingsMap() });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to reset theme settings.' });
     }
   });
 

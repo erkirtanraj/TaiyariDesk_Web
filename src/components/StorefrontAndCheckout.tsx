@@ -288,14 +288,16 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {plans.map((plan) => {
+            {plans.map((plan, idx) => {
               const hasDisc = plan.discount_price_paise > 0 && plan.discount_price_paise < plan.price_paise;
               const effective = hasDisc ? plan.discount_price_paise : plan.price_paise;
               const isBusy = addingKey === `subscription_plan:${plan.id}`;
+              const topAccent =
+                idx % 3 === 0 ? 'rgb-top-blue' : idx % 3 === 1 ? 'rgb-top-green' : 'rgb-top-red';
               return (
                 <article
                   key={plan.id}
-                  className={`bg-white rounded-xl p-6 flex flex-col justify-between gap-6 border ${
+                  className={`bg-white rounded-xl p-6 flex flex-col justify-between gap-6 border ${topAccent} ${
                     plan.is_featured ? 'border-blue-600 ring-1 ring-blue-600/20' : 'border-slate-200'
                   }`}
                 >
@@ -305,7 +307,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
                         {plan.duration_days} {locale === 'hi' ? 'दिन वैधता' : 'Days Validity'}
                       </span>
                       {plan.is_featured === 1 && (
-                        <span className="font-semibold text-amber-800">
+                        <span className="font-semibold text-red-700">
                           {locale === 'hi' ? 'सबसे लोकप्रिय' : 'Recommended'}
                         </span>
                       )}
@@ -437,51 +439,54 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
               return (
                 <article
                   key={bundle.id}
-                  className="bg-slate-900 text-white rounded-xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                  className="bg-slate-950 text-white rounded-xl overflow-hidden border border-slate-800"
                 >
-                  <div className="space-y-2.5 max-w-2xl">
-                    <p className="text-xs font-mono text-amber-400 font-semibold flex items-center gap-1.5">
-                      <Layers className="w-4 h-4" />
-                      {bundle.items.length} {locale === 'hi' ? 'सुरक्षित PDF शामिल' : 'Protected PDFs Included'} ·{' '}
-                      {bundle.max_downloads_per_pdf} {locale === 'hi' ? 'डाउनलोड / फ़ाइल' : 'downloads per PDF'} ·{' '}
-                      {bundle.validity_days}d
-                    </p>
-                    <h3 className="font-display text-xl font-bold">
-                      {pickLocale(locale, bundle.title_en, bundle.title_hi)}
-                    </h3>
-                    <p className="text-sm text-slate-300 leading-relaxed">
-                      {pickLocale(locale, bundle.description_en, bundle.description_hi)}
-                    </p>
-                    <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300 pt-1">
-                      {bundle.items.map((bi) => (
-                        <li key={bi.material_id} className="inline-flex items-center gap-1.5">
-                          <FileText className="w-3.5 h-3.5 text-sky-400" />
-                          {pickLocale(locale, bi.title_en, bi.title_hi)}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-3 shrink-0">
-                    <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                      <span className="font-display text-2xl font-bold text-white">
-                        {formatInrFromPaiseUi(effective)}
-                      </span>
-                      {hasDisc && (
-                        <span className="text-xs text-slate-400 line-through">
-                          {formatInrFromPaiseUi(bundle.price_paise)}
-                        </span>
-                      )}
+                  <div className="rgb-accent-bar" aria-hidden="true" />
+                  <div className="p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div className="space-y-2.5 max-w-2xl">
+                      <p className="text-xs font-mono text-emerald-400 font-semibold flex items-center gap-1.5">
+                        <Layers className="w-4 h-4" />
+                        {bundle.items.length} {locale === 'hi' ? 'सुरक्षित PDF शामिल' : 'Protected PDFs Included'} ·{' '}
+                        {bundle.max_downloads_per_pdf} {locale === 'hi' ? 'डाउनलोड / फ़ाइल' : 'downloads per PDF'} ·{' '}
+                        {bundle.validity_days}d
+                      </p>
+                      <h3 className="font-display text-xl font-bold">
+                        {pickLocale(locale, bundle.title_en, bundle.title_hi)}
+                      </h3>
+                      <p className="text-sm text-slate-300 leading-relaxed">
+                        {pickLocale(locale, bundle.description_en, bundle.description_hi)}
+                      </p>
+                      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300 pt-1">
+                        {bundle.items.map((bi) => (
+                          <li key={bi.material_id} className="inline-flex items-center gap-1.5">
+                            <FileText className="w-3.5 h-3.5 text-blue-400" />
+                            {pickLocale(locale, bi.title_en, bi.title_hi)}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleAddToCart('material_bundle', bundle.id, true)}
-                      className="px-5 py-2.5 text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      {isBusy ? 'Adding...' : locale === 'hi' ? 'बंडल खरीदें' : 'Buy Bundle Now'}
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+
+                    <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-3 shrink-0">
+                      <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                        <span className="font-display text-2xl font-bold text-white">
+                          {formatInrFromPaiseUi(effective)}
+                        </span>
+                        {hasDisc && (
+                          <span className="text-xs text-slate-400 line-through">
+                            {formatInrFromPaiseUi(bundle.price_paise)}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleAddToCart('material_bundle', bundle.id, true)}
+                        className="px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {isBusy ? 'Adding...' : locale === 'hi' ? 'बंडल खरीदें' : 'Buy Bundle Now'}
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

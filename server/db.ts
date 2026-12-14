@@ -429,34 +429,59 @@ function seedDatabase(db: DatabaseSync): void {
     }
   }
 
-  // Seed Settings
-  const settingCount = (db.prepare('SELECT COUNT(*) as c FROM settings').get() as { c: number }).c;
-  if (settingCount === 0) {
-    const insertSetting = db.prepare(
-      'INSERT INTO settings (setting_key, setting_group, setting_value) VALUES (?, ?, ?)'
-    );
-    const defaultSettings: Array<[string, string, string]> = [
-      ['brand_name', 'branding', 'TaiyariDesk'],
-      ['brand_tagline_en', 'branding', 'Learn • Prepare • Succeed'],
-      ['brand_tagline_hi', 'branding', 'सीखें • तैयारी करें • सफल हों'],
-      ['website_title', 'branding', 'TaiyariDesk — Competitive Exam Preparation Portal'],
-      ['domain_name', 'branding', 'taiyaridesk.in'],
-      ['primary_color', 'branding', '#1d4ed8'],
-      ['secondary_color', 'branding', '#0f172a'],
-      ['accent_color', 'branding', '#d97706'],
-      ['contact_email', 'contact', 'support@taiyaridesk.in'],
-      ['contact_phone', 'contact', '+91 80024 19000'],
-      ['contact_address_en', 'contact', 'Kanke Road, Ranchi, Jharkhand 834008 & Mukherjee Nagar, New Delhi'],
-      ['contact_address_hi', 'contact', 'कांके रोड, रांची, झारखंड 834008 एवं मुखर्जी नगर, नई दिल्ली'],
-      ['smtp_host', 'smtp', 'mail.taiyaridesk.in'],
-      ['smtp_port', 'smtp', '587'],
-      ['smtp_from_name', 'smtp', 'TaiyariDesk'],
-      ['smtp_from_email', 'smtp', 'noreply@taiyaridesk.in'],
-      ['seo_meta_description_en', 'seo', 'Bilingual competitive exam preparation for SSC, Railway, Teaching, JSSC, JPSC, and State Government examinations.'],
-      ['seo_meta_description_hi', 'seo', 'SSC, रेलवे, शिक्षण, JSSC, JPSC और राज्य सरकारी परीक्षाओं के लिए द्विभाषी ऑनलाइन तैयारी मंच।'],
-    ];
-    for (const s of defaultSettings) insertSetting.run(...s);
-  }
+  // Seed Settings idempotently (preserves existing customized values while adding new appearance keys)
+  const insertSetting = db.prepare(
+    'INSERT OR IGNORE INTO settings (setting_key, setting_group, setting_value) VALUES (?, ?, ?)'
+  );
+  const defaultSettings: Array<[string, string, string]> = [
+    ['brand_name', 'branding', 'TaiyariDesk'],
+    ['brand_tagline_en', 'branding', 'Learn • Prepare • Succeed'],
+    ['brand_tagline_hi', 'branding', 'सीखें • तैयारी करें • सफल हों'],
+    ['website_title', 'branding', 'TaiyariDesk — Competitive Exam Preparation Portal'],
+    ['domain_name', 'branding', 'taiyaridesk.in'],
+    ['logo_url', 'branding', ''],
+    ['primary_color', 'branding', '#1d4ed8'],
+    ['secondary_color', 'branding', '#0f172a'],
+    ['accent_color', 'branding', '#15803d'],
+    ['rgb_red_color', 'appearance', '#dc2626'],
+    ['rgb_green_color', 'appearance', '#15803d'],
+    ['rgb_blue_color', 'appearance', '#1d4ed8'],
+    ['canvas_bg_color', 'appearance', '#f8fafc'],
+    ['header_bg_color', 'header', '#1e3a8a'],
+    ['header_text_color', 'header', '#ffffff'],
+    ['header_active_color', 'header', '#fde047'],
+    ['header_cta_bg_color', 'header', '#15803d'],
+    ['header_cta_text_color', 'header', '#ffffff'],
+    ['header_sticky', 'header', '1'],
+    ['show_rgb_bar', 'header', '1'],
+    ['brand_icon', 'header', 'graduation-cap'],
+    ['brand_icon_style', 'header', 'badge'],
+    ['show_nav_icons', 'header', '1'],
+    ['nav_icon_position', 'header', 'left'],
+    ['nav_layout', 'header', 'center'],
+    ['nav_items_json', 'header', ''],
+    ['announcement_enabled', 'header', '0'],
+    ['announcement_text_en', 'header', 'New SSC CGL, RRB NTPC & JSSC 2026 Bilingual CBT Mock Tests are now live!'],
+    ['announcement_text_hi', 'header', 'नए SSC CGL, RRB NTPC और JSSC 2026 द्विभाषी CBT मॉक टेस्ट अब लाइव हैं!'],
+    ['announcement_bg_color', 'header', '#0f172a'],
+    ['announcement_text_color', 'header', '#ffffff'],
+    ['footer_bg_color', 'footer', '#020617'],
+    ['footer_text_color', 'footer', '#cbd5e1'],
+    ['body_text_align', 'layout', 'justify'],
+    ['font_scale', 'layout', 'normal'],
+    ['ui_radius', 'layout', 'rounded'],
+    ['contact_email', 'contact', 'support@taiyaridesk.in'],
+    ['contact_phone', 'contact', '+91 80024 19000'],
+    ['contact_address_en', 'contact', 'Kanke Road, Ranchi, Jharkhand 834008 & Mukherjee Nagar, New Delhi'],
+    ['contact_address_hi', 'contact', 'कांके रोड, रांची, झारखंड 834008 एवं मुखर्जी नगर, नई दिल्ली'],
+    ['smtp_host', 'smtp', 'mail.taiyaridesk.in'],
+    ['smtp_port', 'smtp', '587'],
+    ['smtp_from_name', 'smtp', 'TaiyariDesk'],
+    ['smtp_from_email', 'smtp', 'noreply@taiyaridesk.in'],
+    ['seo_meta_description_en', 'seo', 'Bilingual competitive exam preparation for SSC, Railway, Teaching, JSSC, JPSC, and State Government examinations.'],
+    ['seo_meta_description_hi', 'seo', 'SSC, रेलवे, शिक्षण, JSSC, JPSC और राज्य सरकारी परीक्षाओं के लिए द्विभाषी ऑनलाइन तैयारी मंच।'],
+  ];
+  for (const s of defaultSettings) insertSetting.run(...s);
 
   // Seed Exam Categories, Exams, Subjects, Topics
   const catCount = (db.prepare('SELECT COUNT(*) as c FROM exam_categories').get() as { c: number }).c;
