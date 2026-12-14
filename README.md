@@ -1,11 +1,25 @@
-<div align="center">
+# TaiyariDesk — Learn • Prepare • Succeed
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Bilingual (English & Hindi) Competitive Examination Preparation Platform covering SSC, Railway RRB, CTET/JTET, JSSC/JPSC, Banking, and Police examinations.
 
-  <h1>Built with AI Studio</h2>
+## Implemented Phases
+- **Phase 1 (Foundation & RBAC)**: Bilingual portal, 7-role RBAC with granular permissions, dynamic Exam Taxonomy (Categories → Exams → Subjects → Topics), CMS pages, Student Portal, Admin Dashboard, and Security Audit Logs.
+- **Phase 2 (CBT Examination & Test Series Engine)**: 7-type Question Bank, CSV Bulk Import, real Computer-Based Test (CBT) interface with server-authoritative timers, negative marking, bilingual solutions, Chart.js analytics, and All-India Leaderboards.
+- **Phase 3 (LMS & Online Coaching)**: 5-level Course Hierarchy (Course → Subject → Module → Chapter → Lesson), YouTube/Video player, Private PDF Vault outside public root, Graded Assignments, Live Class schedule, Completion Certificates with public serial verification, and strict Instructor course isolation.
+- **Phase 4 (Razorpay Payment Gateway, Subscriptions & Revenue Management)**:
+  - Razorpay Standard Checkout (with server-signed Test-Mode Simulator when env keys are unset in `test` mode; strictly disabled in `live` mode), timing-safe HMAC-SHA256 payment & raw-body webhook verification, and duplicate event idempotency.
+  - Unified Shopping Cart (Courses, Paid Test Series, Individual Paid Tests, Protected PDFs, Bundles, and Prepaid Exam Passes with manual renewal).
+  - Integer-paise financial engine, dynamic Coupons (`TAIYARI15`, `FIRST100`, `PDF50`), GST-ready PDF Invoices (defaulting to `0%` / disabled until admin enables), Referral rewards after first verified paid order ≥ ₹199, optional disabled-by-default Student Wallet ledger, Refund workflows with automatic entitlement revocation, and Admin Revenue & Reconciliation Console with CSV export.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Production Laravel 11 + MySQL 8.0 + cPanel Deliverables
+- `deliverables/taiyaridesk-laravel-phase1/` — Phase 1 MySQL schema, cPanel `public_html` adapters, and deployment guide.
+- `deliverables/taiyaridesk-laravel-phase2/` — Phase 2 additive MySQL schema, `ExamScoringService`, and load-test report.
+- `deliverables/taiyaridesk-laravel-phase3/` — Phase 3 additive LMS schema, private storage vault & certificate services.
+- `deliverables/taiyaridesk-laravel-phase4/` — Phase 4 additive MySQL schema (`database_phase4.sql`), Laravel migration, `RazorpayService`, `OrderSettlementService`, `RazorpayWebhookController`, and `PHASE4_CPANEL_DEPLOYMENT_AND_RECONCILIATION_GUIDE.md`.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Local Development & Verification
+- Start server: `npm run dev` (Express + Vite + SQLite WAL on port 3000)
+- Run all automated unit & end-to-end API tests:
+  ```bash
+  npx --yes tsx --test server/security.test.ts src/lib/i18n.test.ts server/examEngine.test.ts server/lmsEngine.test.ts server/paymentEngine.test.ts server/phase2Api.test.ts server/phase3Api.test.ts server/phase4Api.test.ts
+  ```

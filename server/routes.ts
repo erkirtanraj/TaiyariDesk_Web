@@ -1,0 +1,1815 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express, { type Request, type Response, type NextFunction } from 'express';
+import { getDb, logAudit } from './db.ts';
+import {
+  createRateLimiter,
+  generateOpaqueToken,
+  hashPassword,
+  hashToken,
+  hasPermission,
+  sanitizeHexColor,
+  sanitizeSlug,
+  validateEmail,
+  validatePasswordStrength,
+  verifyPassword,
+} from './security.ts';
+import { attributeReferralOnRegistration } from './phase4Routes.ts';
+
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  preferred_locale: 'en' | 'hi';
+  status: string;
+  email_verified_at: string | null;
+  roles: string[];
+  roleLabels: Array<{ slug: string; name_en: string; name_hi: string }>;
+  permissions: string[];
+}
+
+export interface AuthedRequest extends Request {
+  user?: AuthUser;
+  sessionTokenHash?: string;
+}
+
+export function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
+  return req.ip || req.socket.remoteAddress || '127.0.0.1';
+}
+
+function loadUserWithRbac(userId: number): AuthUser | null {
+  const db = getDb();
+  const user = db
+    .prepare(
+      `SELECT id, name, email, phone, preferred_locale, status, email_verified_at
+       FROM users WHERE id = ?`
+    )
+    .get(userId) as
+    | {
+        id: number;
+        name: string;
+        email: string;
+        phone: string;
+        preferred_locale: string;
+        status: string;
+        email_verified_at: string | null;
+      }
+    | undefined;
+
+  if (!user) return null;
+
+  const rolesRows = db
+    .prepare(
+      `SELECT r.slug, r.name_en, r.name_hi
+       FROM roles r
+       INNER JOIN user_roles ur ON ur.role_id = r.id
+       WHERE ur.user_id = ?`
+    )
+    .all(userId) as Array<{ slug: string; name_en: string; name_hi: string }>;
+
+  const permRows = db
+    .prepare(
+      `SELECT DISTINCT p.slug
+       FROM permissions p
+       INNER JOIN role_permissions rp ON rp.permission_id = p.id
+       INNER JOIN user_roles ur ON ur.role_id = rp.role_id
+       WHERE ur.user_id = ?`
+    )
+    .all(userId) as Array<{ slug: string }>;
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    preferred_locale: user.preferred_locale === 'hi' ? 'hi' : 'en',
+    status: user.status,
+    email_verified_at: user.email_verified_at,
+    roles: rolesRows.map((r) => r.slug),
+    roleLabels: rolesRows,
+    permissions: permRows.map((p) => p.slug),
+  };
+}
+
+function createSessionForUser(userId: number, req: Request): string {
+  const db = getDb();
+  const rawToken = generateOpaqueToken(32);
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO user_sessions (user_id, token_hash, ip_address, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(userId, tokenHash, getClientIp(req), String(req.headers['user-agent'] || '').slice(0, 200), expiresAt);
+  return rawToken;
+}
+
+export function resolveBearerUser(req: AuthedRequest): AuthUser | null {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const rawToken = authHeader.slice(7).trim();
+  if (!rawToken) return null;
+  const tokenHash = hashToken(rawToken);
+  const db = getDb();
+  const session = db
+    .prepare(
+      `SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?`
+    )
+    .get(tokenHash) as { user_id: number; expires_at: string } | undefined;
+
+  if (!session) return null;
+  if (new Date(session.expires_at).getTime() <= Date.now()) {
+    db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
+    return null;
+  }
+
+  const user = loadUserWithRbac(session.user_id);
+  if (!user || user.status !== 'active') return null;
+  req.user = user;
+  req.sessionTokenHash = tokenHash;
+  return user;
+}
+
+export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const user = resolveBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  return next();
+}
+
+export function requirePermission(required: string | string[]) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = resolveBearerUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (!hasPermission(user.roles, user.permissions, required)) {
+      const db = getDb();
+      logAudit(db, {
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'authorization.denied',
+        entityType: 'route',
+        entityId: req.originalUrl,
+        details: `Missing permission: ${Array.isArray(required) ? required.join(' | ') : required}`,
+        ipAddress: getClientIp(req),
+      });
+      return res.status(403).json({
+        error: 'Access denied. Your role does not have permission for this operation.',
+      });
+    }
+    return next();
+  };
+}
+
+function isAdminSetupRequired(): boolean {
+  if ((process.env.ADMIN_BOOTSTRAP_PASSWORD || '').trim().length >= 8) {
+    return false;
+  }
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM user_roles ur
+       INNER JOIN roles r ON r.id = ur.role_id
+       WHERE r.slug = 'super_admin'`
+    )
+    .get() as { c: number };
+  return row.c === 0;
+}
+
+function getSettingsMap(): Record<string, string> {
+  const db = getDb();
+  const rows = db.prepare('SELECT setting_key, setting_value FROM settings').all() as Array<{
+    setting_key: string;
+    setting_value: string;
+  }>;
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.setting_key] = r.setting_value;
+  return out;
+}
+
+export function createApiRouter() {
+  const router = express.Router();
+  const authRateLimit = createRateLimiter(60_000, 30);
+  const contactRateLimit = createRateLimiter(60_000, 15);
+
+  router.get('/health', (_req, res) => {
+    const db = getDb();
+    const ok = db.prepare('SELECT 1 as ok').get() as { ok: number };
+    res.json({ status: 'ok', database: ok.ok === 1 ? 'connected' : 'error' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // AUTHENTICATION & SECURITY ROUTES
+  // ---------------------------------------------------------------------------
+  router.get('/auth/status', (req: AuthedRequest, res) => {
+    const user = resolveBearerUser(req);
+    res.json({
+      adminSetupRequired: isAdminSetupRequired(),
+      user,
+    });
+  });
+
+  router.post('/auth/setup-admin', authRateLimit, (req, res) => {
+    if (!isAdminSetupRequired()) {
+      return res.status(403).json({ error: 'Super Admin setup has already been completed.' });
+    }
+    const { name, email, password } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'Please enter a valid full name (2–100 characters).' });
+    }
+    if (!validateEmail(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const passCheck = validatePasswordStrength(cleanPass);
+    if (!passCheck.valid) {
+      return res.status(400).json({ error: passCheck.message });
+    }
+
+    const db = getDb();
+    const superRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('super_admin') as
+      | { id: number }
+      | undefined;
+    if (!superRole) {
+      return res.status(500).json({ error: 'System roles not initialized.' });
+    }
+
+    try {
+      db.exec('BEGIN');
+      const existingSuper = db
+        .prepare(
+          `SELECT COUNT(*) as c FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = 'super_admin'`
+        )
+        .get() as { c: number };
+      if (existingSuper.c > 0) {
+        db.exec('ROLLBACK');
+        return res.status(403).json({ error: 'Super Admin account already claimed.' });
+      }
+
+      const dup = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
+      if (dup) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+
+      const ins = db
+        .prepare(
+          `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
+           VALUES (?, ?, '', ?, 'en', 'active', datetime('now'))`
+        )
+        .run(cleanName, cleanEmail, hashPassword(cleanPass));
+
+      const userId = Number(ins.lastInsertRowid);
+      db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, superRole.id);
+      logAudit(db, {
+        actorUserId: userId,
+        actorEmail: cleanEmail,
+        action: 'auth.super_admin_initialized',
+        entityType: 'user',
+        entityId: userId,
+        details: 'First-run Super Admin claimed securely.',
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+
+      const token = createSessionForUser(userId, req);
+      const user = loadUserWithRbac(userId);
+      return res.status(201).json({ token, user });
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      return res.status(500).json({ error: 'Unable to initialize Super Admin account.' });
+    }
+  });
+
+  router.post('/auth/register', authRateLimit, (req, res) => {
+    const { name, email, phone, password, preferred_locale, target_exam_id, referral_code } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim().slice(0, 20);
+    const cleanPass = String(password || '');
+    const locale = preferred_locale === 'hi' ? 'hi' : 'en';
+
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'Full name must be between 2 and 100 characters.' });
+    }
+    if (!validateEmail(cleanEmail)) {
+      return res.status(400).json({ error: 'Please provide a valid email address.' });
+    }
+    const passCheck = validatePasswordStrength(cleanPass);
+    if (!passCheck.valid) {
+      return res.status(400).json({ error: passCheck.message });
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
+    if (existing) {
+      return res.status(409).json({ error: 'This email is already registered. Please sign in instead.' });
+    }
+
+    const studentRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('student') as
+      | { id: number }
+      | undefined;
+    if (!studentRole) {
+      return res.status(500).json({ error: 'Student role missing in database.' });
+    }
+
+    let validTargetExamId: number | null = null;
+    if (target_exam_id) {
+      const ex = db.prepare('SELECT id FROM exams WHERE id = ?').get(Number(target_exam_id)) as
+        | { id: number }
+        | undefined;
+      if (ex) validTargetExamId = ex.id;
+    }
+
+    const rawVerifyToken = generateOpaqueToken(24);
+    const verifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    try {
+      db.exec('BEGIN');
+      const ins = db
+        .prepare(
+          `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status)
+           VALUES (?, ?, ?, ?, ?, 'active')`
+        )
+        .run(cleanName, cleanEmail, cleanPhone, hashPassword(cleanPass), locale);
+      const userId = Number(ins.lastInsertRowid);
+
+      db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, studentRole.id);
+      db.prepare(
+        `INSERT INTO student_profiles (user_id, target_exam_id) VALUES (?, ?)`
+      ).run(userId, validTargetExamId);
+      db.prepare(
+        `INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)`
+      ).run(userId, hashToken(rawVerifyToken), verifyExpires);
+      db.prepare(
+        `INSERT INTO notifications (user_id, title_en, title_hi, body_en, body_hi)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(
+        userId,
+        'Welcome to TaiyariDesk!',
+        'तैयारीडेस्क में आपका स्वागत है!',
+        'Verify your email address and choose your target exam syllabus to personalize your preparation dashboard.',
+        'अपना ईमेल पता सत्यापित करें और अपनी तैयारी को व्यवस्थित करने के लिए लक्षित परीक्षा चुनें।'
+      );
+
+      logAudit(db, {
+        actorUserId: userId,
+        actorEmail: cleanEmail,
+        action: 'auth.registered',
+        entityType: 'user',
+        entityId: userId,
+        details: 'New student account registered.',
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+
+      if (referral_code) {
+        attributeReferralOnRegistration(userId, String(referral_code));
+      }
+
+      const token = createSessionForUser(userId, req);
+      const user = loadUserWithRbac(userId);
+      return res.status(201).json({
+        token,
+        user,
+        verificationToken: !process.env.MAIL_HOST ? rawVerifyToken : undefined,
+      });
+    } catch {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      return res.status(500).json({ error: 'Registration failed. Please try again.' });
+    }
+  });
+
+  router.post('/auth/login', authRateLimit, (req, res) => {
+    const { email, password } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    const ip = getClientIp(req);
+
+    if (!validateEmail(cleanEmail) || !cleanPass) {
+      return res.status(400).json({ error: 'Email and password are required.' });
+    }
+
+    const db = getDb();
+    const row = db
+      .prepare('SELECT id, password_hash, status FROM users WHERE email = ?')
+      .get(cleanEmail) as { id: number; password_hash: string; status: string } | undefined;
+
+    if (!row || !verifyPassword(cleanPass, row.password_hash)) {
+      db.prepare(
+        `INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)`
+      ).run(cleanEmail, ip);
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (row.status !== 'active') {
+      return res.status(403).json({ error: 'This account is currently suspended. Contact support.' });
+    }
+
+    db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)`).run(
+      cleanEmail,
+      ip
+    );
+    logAudit(db, {
+      actorUserId: row.id,
+      actorEmail: cleanEmail,
+      action: 'auth.login',
+      entityType: 'user',
+      entityId: row.id,
+      details: 'User signed in.',
+      ipAddress: ip,
+    });
+
+    const token = createSessionForUser(row.id, req);
+    const user = loadUserWithRbac(row.id);
+    return res.json({ token, user });
+  });
+
+  router.post('/auth/logout', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    if (req.sessionTokenHash) {
+      db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(req.sessionTokenHash);
+    }
+    if (req.user) {
+      logAudit(db, {
+        actorUserId: req.user.id,
+        actorEmail: req.user.email,
+        action: 'auth.logout',
+        entityType: 'user',
+        entityId: req.user.id,
+        details: 'Session terminated.',
+        ipAddress: getClientIp(req),
+      });
+    }
+    return res.json({ ok: true });
+  });
+
+  router.post('/auth/verify-email', (req, res) => {
+    const rawToken = String(req.body?.token || '').trim();
+    if (!rawToken) {
+      return res.status(400).json({ error: 'Verification token is required.' });
+    }
+    const db = getDb();
+    const record = db
+      .prepare('SELECT id, user_id, expires_at FROM email_verifications WHERE token_hash = ?')
+      .get(hashToken(rawToken)) as { id: number; user_id: number; expires_at: string } | undefined;
+
+    if (!record || new Date(record.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'Verification token is invalid or has expired.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(`UPDATE users SET email_verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(
+        record.user_id
+      );
+      db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(record.user_id);
+      const user = loadUserWithRbac(record.user_id);
+      logAudit(db, {
+        actorUserId: record.user_id,
+        actorEmail: user?.email || 'unknown',
+        action: 'auth.email_verified',
+        entityType: 'user',
+        entityId: record.user_id,
+        details: 'Email verified via token.',
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true, user });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to verify email.' });
+    }
+  });
+
+  router.post('/auth/resend-verification', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const userId = req.user!.id;
+    const rawVerifyToken = generateOpaqueToken(24);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(userId);
+    db.prepare(
+      'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
+    ).run(userId, hashToken(rawVerifyToken), expiresAt);
+    return res.json({
+      ok: true,
+      verificationToken: !process.env.MAIL_HOST ? rawVerifyToken : undefined,
+    });
+  });
+
+  router.post('/auth/forgot-password', authRateLimit, (req, res) => {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (!validateEmail(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const db = getDb();
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail) as
+      | { id: number }
+      | undefined;
+
+    let previewResetToken: string | undefined;
+    if (user) {
+      const rawToken = generateOpaqueToken(24);
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
+      db.prepare(
+        'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
+      ).run(user.id, hashToken(rawToken), expiresAt);
+      logAudit(db, {
+        actorUserId: user.id,
+        actorEmail: cleanEmail,
+        action: 'auth.password_reset_requested',
+        entityType: 'user',
+        entityId: user.id,
+        ipAddress: getClientIp(req),
+      });
+      if (!process.env.MAIL_HOST) {
+        previewResetToken = rawToken;
+      }
+    }
+
+    return res.json({
+      ok: true,
+      message: 'If an account matches that email, a password reset code has been issued.',
+      resetToken: previewResetToken,
+    });
+  });
+
+  router.post('/auth/reset-password', authRateLimit, (req, res) => {
+    const rawToken = String(req.body?.token || '').trim();
+    const newPassword = String(req.body?.password || '');
+    const passCheck = validatePasswordStrength(newPassword);
+    if (!passCheck.valid) {
+      return res.status(400).json({ error: passCheck.message });
+    }
+    if (!rawToken) {
+      return res.status(400).json({ error: 'Reset token is required.' });
+    }
+
+    const db = getDb();
+    const record = db
+      .prepare('SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?')
+      .get(hashToken(rawToken)) as
+      | { id: number; user_id: number; expires_at: string; used_at: string | null }
+      | undefined;
+
+    if (!record || record.used_at || new Date(record.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'Reset code is invalid or expired.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        hashPassword(newPassword),
+        record.user_id
+      );
+      db.prepare(`UPDATE password_resets SET used_at = datetime('now') WHERE id = ?`).run(record.id);
+      db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(record.user_id);
+      logAudit(db, {
+        actorUserId: record.user_id,
+        actorEmail: 'password-reset',
+        action: 'auth.password_reset_completed',
+        entityType: 'user',
+        entityId: record.user_id,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to reset password.' });
+    }
+  });
+
+  router.post('/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    const passCheck = validatePasswordStrength(newPassword);
+    if (!passCheck.valid) {
+      return res.status(400).json({ error: passCheck.message });
+    }
+
+    const db = getDb();
+    const row = db
+      .prepare('SELECT password_hash FROM users WHERE id = ?')
+      .get(req.user!.id) as { password_hash: string } | undefined;
+
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+      return res.status(400).json({ error: 'Current password is incorrect.' });
+    }
+
+    db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
+      hashPassword(newPassword),
+      req.user!.id
+    );
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'auth.password_changed',
+      entityType: 'user',
+      entityId: req.user!.id,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.delete('/auth/account', requireAuth, (req: AuthedRequest, res) => {
+    if (req.user!.roles.includes('super_admin')) {
+      return res.status(403).json({ error: 'Super Admin accounts cannot be self-deleted.' });
+    }
+    const password = String(req.body?.password || '');
+    const db = getDb();
+    const row = db
+      .prepare('SELECT password_hash FROM users WHERE id = ?')
+      .get(req.user!.id) as { password_hash: string } | undefined;
+
+    if (!row || !verifyPassword(password, row.password_hash)) {
+      return res.status(400).json({ error: 'Please confirm your current password to delete your account.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'auth.account_deleted',
+        entityType: 'user',
+        entityId: req.user!.id,
+        details: 'Student requested account deletion.',
+        ipAddress: getClientIp(req),
+      });
+      db.prepare('DELETE FROM users WHERE id = ?').run(req.user!.id);
+      db.exec('COMMIT');
+      return res.json({ ok: true });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Could not delete account.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // PUBLIC PORTAL ROUTES (DATABASE-DRIVEN)
+  // ---------------------------------------------------------------------------
+  router.get('/public/bootstrap', (_req, res) => {
+    const db = getDb();
+    const settings = getSettingsMap();
+    const sections = db
+      .prepare('SELECT * FROM homepage_sections WHERE is_active = 1 ORDER BY sort_order ASC')
+      .all();
+
+    const categories = db
+      .prepare(
+        `SELECT c.*,
+          (SELECT COUNT(*) FROM exams e WHERE e.category_id = c.id AND e.is_active = 1) as exam_count
+         FROM exam_categories c
+         WHERE c.is_active = 1
+         ORDER BY c.sort_order ASC, c.id ASC`
+      )
+      .all();
+
+    const popularExams = db
+      .prepare(
+        `SELECT e.*, c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi,
+          (SELECT COUNT(*) FROM subjects s WHERE s.exam_id = e.id AND s.is_active = 1) as subject_count,
+          (SELECT COUNT(*) FROM topics t INNER JOIN subjects s ON s.id = t.subject_id WHERE s.exam_id = e.id AND t.is_active = 1) as topic_count
+         FROM exams e
+         INNER JOIN exam_categories c ON c.id = e.category_id
+         WHERE e.is_active = 1 AND e.is_popular = 1
+         ORDER BY e.id ASC
+         LIMIT 9`
+      )
+      .all();
+
+    const upcomingExams = db
+      .prepare(
+        `SELECT e.*, c.name_en as category_name_en, c.name_hi as category_name_hi
+         FROM exams e
+         INNER JOIN exam_categories c ON c.id = e.category_id
+         WHERE e.is_active = 1 AND e.upcoming_date IS NOT NULL
+         ORDER BY e.upcoming_date ASC
+         LIMIT 6`
+      )
+      .all();
+
+    const instructors = db
+      .prepare('SELECT * FROM instructors WHERE is_featured = 1 ORDER BY sort_order ASC')
+      .all();
+    const testimonials = db.prepare('SELECT * FROM testimonials WHERE is_active = 1 ORDER BY id ASC').all();
+    const faqs = db.prepare('SELECT * FROM faqs WHERE is_active = 1 ORDER BY sort_order ASC').all();
+    const catalogPreviews = db
+      .prepare('SELECT * FROM catalog_previews WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
+      .all();
+    const pages = db
+      .prepare(
+        `SELECT slug, page_type, title_en, title_hi, excerpt_en, excerpt_hi
+         FROM pages WHERE is_published = 1 ORDER BY id ASC`
+      )
+      .all();
+
+    const stats = {
+      categories: (db.prepare('SELECT COUNT(*) as c FROM exam_categories WHERE is_active = 1').get() as { c: number }).c,
+      exams: (db.prepare('SELECT COUNT(*) as c FROM exams WHERE is_active = 1').get() as { c: number }).c,
+      subjects: (db.prepare('SELECT COUNT(*) as c FROM subjects WHERE is_active = 1').get() as { c: number }).c,
+      topics: (db.prepare('SELECT COUNT(*) as c FROM topics WHERE is_active = 1').get() as { c: number }).c,
+      instructors: (db.prepare('SELECT COUNT(*) as c FROM instructors').get() as { c: number }).c,
+      students: (
+        db
+          .prepare(
+            `SELECT COUNT(DISTINCT u.id) as c FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE r.slug = 'student'`
+          )
+          .get() as { c: number }
+      ).c,
+    };
+
+    res.json({
+      settings,
+      sections,
+      categories,
+      popularExams,
+      upcomingExams,
+      instructors,
+      testimonials,
+      faqs,
+      catalogPreviews,
+      pages,
+      stats,
+    });
+  });
+
+  router.get('/public/exams', (req, res) => {
+    const db = getDb();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const categorySlug = String(req.query.category || '').trim().toLowerCase();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 12));
+    const offset = (page - 1) * limit;
+
+    const where: string[] = ['e.is_active = 1', 'c.is_active = 1'];
+    const params: (string | number)[] = [];
+
+    if (categorySlug && categorySlug !== 'all') {
+      where.push('c.slug = ?');
+      params.push(categorySlug);
+    }
+    if (q) {
+      where.push(
+        '(LOWER(e.name_en) LIKE ? OR LOWER(e.name_hi) LIKE ? OR LOWER(e.description_en) LIKE ? OR LOWER(c.name_en) LIKE ?)'
+      );
+      const pattern = `%${q}%`;
+      params.push(pattern, pattern, pattern, pattern);
+    }
+
+    const whereSql = where.join(' AND ');
+    const total = (
+      db
+        .prepare(
+          `SELECT COUNT(*) as c FROM exams e INNER JOIN exam_categories c ON c.id = e.category_id WHERE ${whereSql}`
+        )
+        .get(...params) as { c: number }
+    ).c;
+
+    const items = db
+      .prepare(
+        `SELECT e.*, c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi,
+          (SELECT COUNT(*) FROM subjects s WHERE s.exam_id = e.id AND s.is_active = 1) as subject_count,
+          (SELECT COUNT(*) FROM topics t INNER JOIN subjects s ON s.id = t.subject_id WHERE s.exam_id = e.id AND t.is_active = 1) as topic_count
+         FROM exams e
+         INNER JOIN exam_categories c ON c.id = e.category_id
+         WHERE ${whereSql}
+         ORDER BY e.is_popular DESC, e.id ASC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...params, limit, offset);
+
+    res.json({
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  });
+
+  router.get('/public/exams/:slug', (req, res) => {
+    const db = getDb();
+    const slug = sanitizeSlug(req.params.slug);
+    const exam = db
+      .prepare(
+        `SELECT e.*, c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi
+         FROM exams e
+         INNER JOIN exam_categories c ON c.id = e.category_id
+         WHERE e.slug = ? AND e.is_active = 1`
+      )
+      .get(slug) as Record<string, unknown> | undefined;
+
+    if (!exam) {
+      return res.status(404).json({ error: 'Examination not found.' });
+    }
+
+    const subjects = db
+      .prepare('SELECT * FROM subjects WHERE exam_id = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC')
+      .all(exam.id as number) as Array<Record<string, unknown>>;
+
+    const getTopics = db.prepare(
+      'SELECT * FROM topics WHERE subject_id = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC'
+    );
+
+    const syllabus = subjects.map((subj) => ({
+      ...subj,
+      topics: getTopics.all(subj.id as number),
+    }));
+
+    return res.json({ exam, syllabus });
+  });
+
+  router.get('/public/pages/:slug', (req, res) => {
+    const db = getDb();
+    const slug = sanitizeSlug(req.params.slug);
+    const page = db
+      .prepare('SELECT * FROM pages WHERE slug = ? AND is_published = 1')
+      .get(slug);
+    if (!page) {
+      return res.status(404).json({ error: 'Page not found.' });
+    }
+    return res.json({ page });
+  });
+
+  router.post('/public/contact', contactRateLimit, (req, res) => {
+    const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const phone = String(req.body?.phone || '').trim().slice(0, 20);
+    const examInterest = String(req.body?.exam_interest || '').trim().slice(0, 100);
+    const message = String(req.body?.message || '').trim();
+
+    if (name.length < 2 || !validateEmail(email) || message.length < 10) {
+      return res.status(400).json({
+        error: 'Please enter your name, a valid email address, and a message of at least 10 characters.',
+      });
+    }
+
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO contact_messages (name, email, phone, exam_interest, message) VALUES (?, ?, ?, ?, ?)`
+    ).run(name.slice(0, 100), email, phone, examInterest, message.slice(0, 2000));
+
+    return res.status(201).json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // STUDENT DASHBOARD ROUTES
+  // ---------------------------------------------------------------------------
+  router.get('/student/dashboard', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const userId = req.user!.id;
+
+    let profile = db
+      .prepare('SELECT * FROM student_profiles WHERE user_id = ?')
+      .get(userId) as Record<string, unknown> | undefined;
+    if (!profile) {
+      db.prepare('INSERT INTO student_profiles (user_id) VALUES (?)').run(userId);
+      profile = db.prepare('SELECT * FROM student_profiles WHERE user_id = ?').get(userId) as Record<
+        string,
+        unknown
+      >;
+    }
+
+    let targetExam = null;
+    if (profile.target_exam_id) {
+      targetExam = db
+        .prepare(
+          `SELECT e.*, c.name_en as category_name_en, c.name_hi as category_name_hi,
+            (SELECT COUNT(*) FROM subjects s WHERE s.exam_id = e.id AND s.is_active = 1) as subject_count,
+            (SELECT COUNT(*) FROM topics t INNER JOIN subjects s ON s.id = t.subject_id WHERE s.exam_id = e.id AND t.is_active = 1) as topic_count
+           FROM exams e
+           INNER JOIN exam_categories c ON c.id = e.category_id
+           WHERE e.id = ?`
+        )
+        .get(profile.target_exam_id as number);
+    }
+
+    const allExams = db
+      .prepare('SELECT id, slug, name_en, name_hi FROM exams WHERE is_active = 1 ORDER BY name_en ASC')
+      .all();
+    const upcomingExams = db
+      .prepare(
+        `SELECT e.id, e.slug, e.name_en, e.name_hi, e.upcoming_date, e.conducting_body
+         FROM exams e WHERE e.is_active = 1 AND e.upcoming_date IS NOT NULL
+         ORDER BY e.upcoming_date ASC LIMIT 5`
+      )
+      .all();
+    const notifications = db
+      .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 15')
+      .all(userId);
+    const tickets = db
+      .prepare('SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC LIMIT 20')
+      .all(userId);
+
+    res.json({
+      user: req.user,
+      profile,
+      targetExam,
+      allExams,
+      upcomingExams,
+      notifications,
+      tickets,
+      phaseModules: {
+        enrolledCoursesCount: 0,
+        attemptedTestsCount: 0,
+        purchasedPdfsCount: 0,
+        certificatesCount: 0,
+      },
+    });
+  });
+
+  router.put('/student/profile', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const userId = req.user!.id;
+    const name = String(req.body?.name || '').trim();
+    const phone = String(req.body?.phone || '').trim().slice(0, 20);
+    const preferredLocale = req.body?.preferred_locale === 'hi' ? 'hi' : 'en';
+    const city = String(req.body?.city || '').trim().slice(0, 80);
+    const state = String(req.body?.state || '').trim().slice(0, 80);
+    const qualification = String(req.body?.qualification || '').trim().slice(0, 100);
+    const bio = String(req.body?.bio || '').trim().slice(0, 400);
+    const rawExamId = req.body?.target_exam_id ? Number(req.body.target_exam_id) : null;
+
+    if (name.length < 2 || name.length > 100) {
+      return res.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+    }
+
+    let targetExamId: number | null = null;
+    if (rawExamId) {
+      const ex = db.prepare('SELECT id FROM exams WHERE id = ?').get(rawExamId) as { id: number } | undefined;
+      if (ex) targetExamId = ex.id;
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE users SET name = ?, phone = ?, preferred_locale = ?, updated_at = datetime('now') WHERE id = ?`
+      ).run(name, phone, preferredLocale, userId);
+
+      db.prepare(
+        `INSERT INTO student_profiles (user_id, target_exam_id, city, state, qualification, bio, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(user_id) DO UPDATE SET
+           target_exam_id = excluded.target_exam_id,
+           city = excluded.city,
+           state = excluded.state,
+           qualification = excluded.qualification,
+           bio = excluded.bio,
+           updated_at = datetime('now')`
+      ).run(userId, targetExamId, city, state, qualification, bio);
+
+      db.exec('COMMIT');
+      return res.json({ ok: true, user: loadUserWithRbac(userId) });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to update profile.' });
+    }
+  });
+
+  router.post('/student/tickets', requireAuth, (req: AuthedRequest, res) => {
+    const subject = String(req.body?.subject || '').trim();
+    const category = String(req.body?.category || 'General').trim().slice(0, 40);
+    const message = String(req.body?.message || '').trim();
+
+    if (subject.length < 4 || message.length < 10) {
+      return res.status(400).json({ error: 'Please provide a subject and detailed message (min 10 chars).' });
+    }
+
+    const db = getDb();
+    const ins = db
+      .prepare(
+        `INSERT INTO support_tickets (user_id, subject, category, message, status)
+         VALUES (?, ?, ?, ?, 'Open')`
+      )
+      .run(req.user!.id, subject.slice(0, 150), category, message.slice(0, 2000));
+
+    const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(Number(ins.lastInsertRowid));
+    return res.status(201).json({ ticket });
+  });
+
+  router.post('/student/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const id = Number(req.params.id);
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(id, req.user!.id);
+    return res.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------------------------
+  // ADMIN DASHBOARD ROUTES (SERVER-SIDE RBAC ENFORCED)
+  // ---------------------------------------------------------------------------
+  router.get('/admin/overview', requirePermission('dashboard.view'), (_req, res) => {
+    const db = getDb();
+    const metrics = {
+      totalUsers: (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c,
+      activeUsers: (db.prepare(`SELECT COUNT(*) as c FROM users WHERE status = 'active'`).get() as { c: number }).c,
+      totalStudents: (
+        db
+          .prepare(
+            `SELECT COUNT(DISTINCT ur.user_id) as c FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = 'student'`
+          )
+          .get() as { c: number }
+      ).c,
+      totalInstructors: (db.prepare('SELECT COUNT(*) as c FROM instructors').get() as { c: number }).c,
+      totalCategories: (db.prepare('SELECT COUNT(*) as c FROM exam_categories').get() as { c: number }).c,
+      totalExams: (db.prepare('SELECT COUNT(*) as c FROM exams').get() as { c: number }).c,
+      totalSubjects: (db.prepare('SELECT COUNT(*) as c FROM subjects').get() as { c: number }).c,
+      totalTopics: (db.prepare('SELECT COUNT(*) as c FROM topics').get() as { c: number }).c,
+      totalPages: (db.prepare('SELECT COUNT(*) as c FROM pages').get() as { c: number }).c,
+      openTickets: (db.prepare(`SELECT COUNT(*) as c FROM support_tickets WHERE status = 'Open'`).get() as { c: number }).c,
+      contactMessages: (db.prepare('SELECT COUNT(*) as c FROM contact_messages').get() as { c: number }).c,
+      auditLogsCount: (db.prepare('SELECT COUNT(*) as c FROM audit_logs').get() as { c: number }).c,
+    };
+
+    const roleBreakdown = db
+      .prepare(
+        `SELECT r.slug, r.name_en, r.name_hi, COUNT(ur.user_id) as user_count
+         FROM roles r
+         LEFT JOIN user_roles ur ON ur.role_id = r.id
+         GROUP BY r.id
+         ORDER BY r.id ASC`
+      )
+      .all();
+
+    const recentAuditLogs = db
+      .prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 8')
+      .all();
+
+    const recentTickets = db
+      .prepare(
+        `SELECT t.*, u.name as user_name, u.email as user_email
+         FROM support_tickets t
+         INNER JOIN users u ON u.id = t.user_id
+         ORDER BY t.id DESC LIMIT 6`
+      )
+      .all();
+
+    res.json({ metrics, roleBreakdown, recentAuditLogs, recentTickets });
+  });
+
+  // Users CRUD
+  router.get('/admin/users', requirePermission(['users.view', 'users.manage']), (req, res) => {
+    const db = getDb();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const roleSlug = String(req.query.role || '').trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const offset = (page - 1) * limit;
+
+    const where: string[] = ['1=1'];
+    const params: (string | number)[] = [];
+
+    if (q) {
+      where.push('(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(u.phone) LIKE ?)');
+      const pat = `%${q}%`;
+      params.push(pat, pat, pat);
+    }
+    if (roleSlug && roleSlug !== 'all') {
+      where.push(
+        'EXISTS (SELECT 1 FROM user_roles ur2 INNER JOIN roles r2 ON r2.id = ur2.role_id WHERE ur2.user_id = u.id AND r2.slug = ?)'
+      );
+      params.push(roleSlug);
+    }
+
+    const whereSql = where.join(' AND ');
+    const total = (db.prepare(`SELECT COUNT(*) as c FROM users u WHERE ${whereSql}`).get(...params) as { c: number }).c;
+
+    const rows = db
+      .prepare(
+        `SELECT u.id, u.name, u.email, u.phone, u.preferred_locale, u.status, u.email_verified_at, u.created_at
+         FROM users u
+         WHERE ${whereSql}
+         ORDER BY u.id DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...params, limit, offset) as Array<Record<string, unknown>>;
+
+    const getUserRoles = db.prepare(
+      `SELECT r.id, r.slug, r.name_en, r.name_hi FROM roles r INNER JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?`
+    );
+
+    const items = rows.map((u) => ({
+      ...u,
+      roles: getUserRoles.all(u.id as number),
+    }));
+
+    res.json({
+      items,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
+  });
+
+  router.post('/admin/users', requirePermission('users.manage'), (req: AuthedRequest, res) => {
+    const { name, email, phone, password, roleSlugs } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = String(phone || '').trim().slice(0, 20);
+    const cleanPass = String(password || '');
+    const rolesList: string[] = Array.isArray(roleSlugs) && roleSlugs.length > 0 ? roleSlugs : ['student'];
+
+    if (cleanName.length < 2 || !validateEmail(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid name and email are required.' });
+    }
+    const passCheck = validatePasswordStrength(cleanPass);
+    if (!passCheck.valid) {
+      return res.status(400).json({ error: passCheck.message });
+    }
+    if (rolesList.includes('super_admin') && !req.user!.roles.includes('super_admin')) {
+      return res.status(403).json({ error: 'Only Super Admin can assign the Super Admin role.' });
+    }
+
+    const db = getDb();
+    if (db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail)) {
+      return res.status(409).json({ error: 'Email already exists.' });
+    }
+
+    try {
+      db.exec('BEGIN');
+      const ins = db
+        .prepare(
+          `INSERT INTO users (name, email, phone, password_hash, status, email_verified_at)
+           VALUES (?, ?, ?, ?, 'active', datetime('now'))`
+        )
+        .run(cleanName, cleanEmail, cleanPhone, hashPassword(cleanPass));
+      const userId = Number(ins.lastInsertRowid);
+
+      const getRole = db.prepare('SELECT id FROM roles WHERE slug = ?');
+      const addRole = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)');
+      for (const slug of rolesList) {
+        const r = getRole.get(String(slug)) as { id: number } | undefined;
+        if (r) addRole.run(userId, r.id);
+      }
+
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'user.created',
+        entityType: 'user',
+        entityId: userId,
+        details: `Created ${cleanEmail} with roles: ${rolesList.join(', ')}`,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.status(201).json({ id: userId });
+    } catch {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      return res.status(500).json({ error: 'Failed to create user.' });
+    }
+  });
+
+  router.put('/admin/users/:id', requirePermission('users.manage'), (req: AuthedRequest, res) => {
+    const targetId = Number(req.params.id);
+    const { status, roleSlugs, verifyEmail } = req.body || {};
+    const db = getDb();
+    const target = loadUserWithRbac(targetId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    if (target.roles.includes('super_admin') && !req.user!.roles.includes('super_admin')) {
+      return res.status(403).json({ error: 'Only Super Admin can modify a Super Admin account.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      if (status === 'active' || status === 'suspended') {
+        if (targetId === req.user!.id && status === 'suspended') {
+          db.exec('ROLLBACK');
+          return res.status(400).json({ error: 'You cannot suspend your own active account.' });
+        }
+        db.prepare(`UPDATE users SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, targetId);
+      }
+      if (verifyEmail === true) {
+        db.prepare(`UPDATE users SET email_verified_at = datetime('now') WHERE id = ?`).run(targetId);
+      }
+      if (Array.isArray(roleSlugs) && roleSlugs.length > 0) {
+        if (roleSlugs.includes('super_admin') && !req.user!.roles.includes('super_admin')) {
+          db.exec('ROLLBACK');
+          return res.status(403).json({ error: 'Only Super Admin can grant Super Admin privileges.' });
+        }
+        if (targetId === req.user!.id && target.roles.includes('super_admin') && !roleSlugs.includes('super_admin')) {
+          db.exec('ROLLBACK');
+          return res.status(400).json({ error: 'You cannot remove your own Super Admin role.' });
+        }
+        db.prepare('DELETE FROM user_roles WHERE user_id = ?').run(targetId);
+        const getRole = db.prepare('SELECT id FROM roles WHERE slug = ?');
+        const addRole = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)');
+        for (const s of roleSlugs) {
+          const r = getRole.get(String(s)) as { id: number } | undefined;
+          if (r) addRole.run(targetId, r.id);
+        }
+      }
+
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'user.updated',
+        entityType: 'user',
+        entityId: targetId,
+        details: `Updated user ${target.email}`,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true });
+    } catch {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      return res.status(500).json({ error: 'Failed to update user.' });
+    }
+  });
+
+  // Roles & Permissions CRUD
+  router.get('/admin/roles', requirePermission(['roles.view', 'roles.manage']), (_req, res) => {
+    const db = getDb();
+    const roles = db.prepare('SELECT * FROM roles ORDER BY id ASC').all() as Array<Record<string, unknown>>;
+    const permissions = db.prepare('SELECT * FROM permissions ORDER BY module ASC, id ASC').all();
+    const getPerms = db.prepare(
+      `SELECT p.slug FROM permissions p INNER JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?`
+    );
+    const getCount = db.prepare('SELECT COUNT(*) as c FROM user_roles WHERE role_id = ?');
+
+    const enriched = roles.map((r) => ({
+      ...r,
+      permissions: (getPerms.all(r.id as number) as Array<{ slug: string }>).map((x) => x.slug),
+      user_count: (getCount.get(r.id as number) as { c: number }).c,
+    }));
+
+    res.json({ roles: enriched, permissions });
+  });
+
+  router.post('/admin/roles', requirePermission('roles.manage'), (req: AuthedRequest, res) => {
+    const nameEn = String(req.body?.name_en || '').trim();
+    const nameHi = String(req.body?.name_hi || nameEn).trim();
+    const description = String(req.body?.description || '').trim();
+    const slug = sanitizeSlug(req.body?.slug || nameEn).replace(/-/g, '_');
+    const permSlugs: string[] = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+
+    if (nameEn.length < 2 || !slug) {
+      return res.status(400).json({ error: 'Role name and valid slug are required.' });
+    }
+    const db = getDb();
+    if (db.prepare('SELECT id FROM roles WHERE slug = ?').get(slug)) {
+      return res.status(409).json({ error: 'A role with this slug already exists.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      const ins = db
+        .prepare('INSERT INTO roles (slug, name_en, name_hi, description, is_system) VALUES (?, ?, ?, ?, 0)')
+        .run(slug, nameEn, nameHi, description);
+      const roleId = Number(ins.lastInsertRowid);
+      const getPerm = db.prepare('SELECT id FROM permissions WHERE slug = ?');
+      const addPerm = db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)');
+      for (const ps of permSlugs) {
+        const p = getPerm.get(String(ps)) as { id: number } | undefined;
+        if (p) addPerm.run(roleId, p.id);
+      }
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'role.created',
+        entityType: 'role',
+        entityId: roleId,
+        details: `Created role ${slug} (${permSlugs.length} permissions)`,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.status(201).json({ id: roleId, slug });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to create role.' });
+    }
+  });
+
+  router.put('/admin/roles/:id/permissions', requirePermission('roles.manage'), (req: AuthedRequest, res) => {
+    const roleId = Number(req.params.id);
+    const permSlugs: string[] = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+    const db = getDb();
+    const role = db.prepare('SELECT id, slug FROM roles WHERE id = ?').get(roleId) as
+      | { id: number; slug: string }
+      | undefined;
+    if (!role) return res.status(404).json({ error: 'Role not found.' });
+    if (role.slug === 'super_admin') {
+      return res.status(400).json({ error: 'Super Admin always retains all permissions.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM role_permissions WHERE role_id = ?').run(roleId);
+      const getPerm = db.prepare('SELECT id FROM permissions WHERE slug = ?');
+      const addPerm = db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)');
+      for (const ps of permSlugs) {
+        const p = getPerm.get(String(ps)) as { id: number } | undefined;
+        if (p) addPerm.run(roleId, p.id);
+      }
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'role.permissions_updated',
+        entityType: 'role',
+        entityId: roleId,
+        details: `Updated permissions for ${role.slug}`,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to update permissions.' });
+    }
+  });
+
+  // Academic Taxonomy CRUD (Categories, Exams, Subjects, Topics)
+  router.get('/admin/academics', requirePermission(['academics.view', 'academics.manage']), (_req, res) => {
+    const db = getDb();
+    const categories = db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM exams e WHERE e.category_id = c.id) as exam_count
+         FROM exam_categories c ORDER BY c.sort_order ASC, c.id ASC`
+      )
+      .all();
+    const exams = db
+      .prepare(
+        `SELECT e.*, c.name_en as category_name_en,
+          (SELECT COUNT(*) FROM subjects s WHERE s.exam_id = e.id) as subject_count
+         FROM exams e INNER JOIN exam_categories c ON c.id = e.category_id
+         ORDER BY e.id DESC`
+      )
+      .all();
+    const subjects = db
+      .prepare(
+        `SELECT s.*, e.name_en as exam_name_en,
+          (SELECT COUNT(*) FROM topics t WHERE t.subject_id = s.id) as topic_count
+         FROM subjects s INNER JOIN exams e ON e.id = s.exam_id
+         ORDER BY s.id DESC`
+      )
+      .all();
+    const topics = db
+      .prepare(
+        `SELECT t.*, s.name_en as subject_name_en, e.name_en as exam_name_en
+         FROM topics t
+         INNER JOIN subjects s ON s.id = t.subject_id
+         INNER JOIN exams e ON e.id = s.exam_id
+         ORDER BY t.id DESC`
+      )
+      .all();
+
+    res.json({ categories, exams, subjects, topics });
+  });
+
+  router.post('/admin/categories', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const nameEn = String(req.body?.name_en || '').trim();
+    const nameHi = String(req.body?.name_hi || nameEn).trim();
+    const descEn = String(req.body?.description_en || '').trim();
+    const descHi = String(req.body?.description_hi || '').trim();
+    const slug = sanitizeSlug(req.body?.slug || nameEn);
+    const sortOrder = Number(req.body?.sort_order) || 10;
+
+    if (nameEn.length < 2 || !slug) {
+      return res.status(400).json({ error: 'Category English name and valid slug are required.' });
+    }
+    const db = getDb();
+    if (db.prepare('SELECT id FROM exam_categories WHERE slug = ?').get(slug)) {
+      return res.status(409).json({ error: 'Category slug already exists.' });
+    }
+
+    const ins = db
+      .prepare(
+        `INSERT INTO exam_categories (slug, name_en, name_hi, description_en, description_hi, sort_order, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`
+      )
+      .run(slug, nameEn, nameHi, descEn, descHi, sortOrder);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'category.created',
+      entityType: 'exam_category',
+      entityId: Number(ins.lastInsertRowid),
+      details: nameEn,
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+
+  router.delete('/admin/categories/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM exam_categories WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'category.deleted',
+      entityType: 'exam_category',
+      entityId: id,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.post('/admin/exams', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const categoryId = Number(req.body?.category_id);
+    const nameEn = String(req.body?.name_en || '').trim();
+    const nameHi = String(req.body?.name_hi || nameEn).trim();
+    const shortCode = String(req.body?.short_code || '').trim().toUpperCase().slice(0, 12);
+    const descEn = String(req.body?.description_en || '').trim();
+    const descHi = String(req.body?.description_hi || '').trim();
+    const conductingBody = String(req.body?.conducting_body || '').trim();
+    const upcomingDate = req.body?.upcoming_date ? String(req.body.upcoming_date).trim() : null;
+    const isPopular = req.body?.is_popular ? 1 : 0;
+    const slug = sanitizeSlug(req.body?.slug || nameEn);
+
+    if (!categoryId || nameEn.length < 2 || !slug) {
+      return res.status(400).json({ error: 'Category and examination name are required.' });
+    }
+    const db = getDb();
+    if (!db.prepare('SELECT id FROM exam_categories WHERE id = ?').get(categoryId)) {
+      return res.status(400).json({ error: 'Invalid category selected.' });
+    }
+    if (db.prepare('SELECT id FROM exams WHERE slug = ?').get(slug)) {
+      return res.status(409).json({ error: 'An examination with this slug already exists.' });
+    }
+
+    const ins = db
+      .prepare(
+        `INSERT INTO exams (category_id, slug, name_en, name_hi, short_code, description_en, description_hi, conducting_body, upcoming_date, is_popular, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+      )
+      .run(categoryId, slug, nameEn, nameHi, shortCode, descEn, descHi, conductingBody, upcomingDate, isPopular);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'exam.created',
+      entityType: 'exam',
+      entityId: Number(ins.lastInsertRowid),
+      details: nameEn,
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+
+  router.delete('/admin/exams/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM exams WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'exam.deleted',
+      entityType: 'exam',
+      entityId: id,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.post('/admin/subjects', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const examId = Number(req.body?.exam_id);
+    const nameEn = String(req.body?.name_en || '').trim();
+    const nameHi = String(req.body?.name_hi || nameEn).trim();
+    const descEn = String(req.body?.description_en || '').trim();
+    const descHi = String(req.body?.description_hi || '').trim();
+    const slug = sanitizeSlug(req.body?.slug || nameEn);
+
+    if (!examId || nameEn.length < 2 || !slug) {
+      return res.status(400).json({ error: 'Examination and subject name are required.' });
+    }
+    const db = getDb();
+    if (!db.prepare('SELECT id FROM exams WHERE id = ?').get(examId)) {
+      return res.status(400).json({ error: 'Invalid examination selected.' });
+    }
+    try {
+      const ins = db
+        .prepare(
+          `INSERT INTO subjects (exam_id, slug, name_en, name_hi, description_en, description_hi, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`
+        )
+        .run(examId, slug, nameEn, nameHi, descEn, descHi);
+
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'subject.created',
+        entityType: 'subject',
+        entityId: Number(ins.lastInsertRowid),
+        details: nameEn,
+        ipAddress: getClientIp(req),
+      });
+      return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    } catch {
+      return res.status(409).json({ error: 'This subject slug already exists under the selected exam.' });
+    }
+  });
+
+  router.delete('/admin/subjects/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM subjects WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'subject.deleted',
+      entityType: 'subject',
+      entityId: id,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.post('/admin/topics', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const subjectId = Number(req.body?.subject_id);
+    const nameEn = String(req.body?.name_en || '').trim();
+    const nameHi = String(req.body?.name_hi || nameEn).trim();
+    const weightageNote = String(req.body?.weightage_note || '').trim();
+    const difficulty = ['Easy', 'Medium', 'Hard'].includes(req.body?.difficulty)
+      ? req.body.difficulty
+      : 'Medium';
+    const slug = sanitizeSlug(req.body?.slug || nameEn);
+
+    if (!subjectId || nameEn.length < 2 || !slug) {
+      return res.status(400).json({ error: 'Subject and topic name are required.' });
+    }
+    const db = getDb();
+    if (!db.prepare('SELECT id FROM subjects WHERE id = ?').get(subjectId)) {
+      return res.status(400).json({ error: 'Invalid subject selected.' });
+    }
+    try {
+      const ins = db
+        .prepare(
+          `INSERT INTO topics (subject_id, slug, name_en, name_hi, weightage_note, difficulty, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`
+        )
+        .run(subjectId, slug, nameEn, nameHi, weightageNote, difficulty);
+
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'topic.created',
+        entityType: 'topic',
+        entityId: Number(ins.lastInsertRowid),
+        details: nameEn,
+        ipAddress: getClientIp(req),
+      });
+      return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    } catch {
+      return res.status(409).json({ error: 'This topic slug already exists under the selected subject.' });
+    }
+  });
+
+  router.delete('/admin/topics/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM topics WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'topic.deleted',
+      entityType: 'topic',
+      entityId: id,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  // CMS & Homepage Builder
+  router.get('/admin/cms', requirePermission(['cms.view', 'cms.manage']), (_req, res) => {
+    const db = getDb();
+    const sections = db.prepare('SELECT * FROM homepage_sections ORDER BY sort_order ASC, id ASC').all();
+    const pages = db.prepare('SELECT * FROM pages ORDER BY id ASC').all();
+    res.json({ sections, pages });
+  });
+
+  router.put('/admin/homepage-sections/:id', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM homepage_sections WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Section not found.' });
+
+    const titleEn = String(req.body?.title_en ?? existing.title_en).trim();
+    const titleHi = String(req.body?.title_hi ?? existing.title_hi).trim();
+    const subtitleEn = String(req.body?.subtitle_en ?? existing.subtitle_en).trim();
+    const subtitleHi = String(req.body?.subtitle_hi ?? existing.subtitle_hi).trim();
+    const sortOrder = Number(req.body?.sort_order ?? existing.sort_order);
+    const isActive = req.body?.is_active !== undefined ? (req.body.is_active ? 1 : 0) : existing.is_active;
+
+    db.prepare(
+      `UPDATE homepage_sections
+       SET title_en = ?, title_hi = ?, subtitle_en = ?, subtitle_hi = ?, sort_order = ?, is_active = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(titleEn, titleHi, subtitleEn, subtitleHi, sortOrder, isActive as number, id);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.section_updated',
+      entityType: 'homepage_section',
+      entityId: id,
+      details: `${existing.section_key} (active=${isActive}, order=${sortOrder})`,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.post('/admin/pages', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const titleEn = String(req.body?.title_en || '').trim();
+    const titleHi = String(req.body?.title_hi || titleEn).trim();
+    const slug = sanitizeSlug(req.body?.slug || titleEn);
+    const pageType = ['cms', 'article', 'legal'].includes(req.body?.page_type) ? req.body.page_type : 'cms';
+    const excerptEn = String(req.body?.excerpt_en || '').trim();
+    const excerptHi = String(req.body?.excerpt_hi || '').trim();
+    const bodyEn = String(req.body?.body_en || '').trim();
+    const bodyHi = String(req.body?.body_hi || bodyEn).trim();
+
+    if (titleEn.length < 2 || !slug || bodyEn.length < 10) {
+      return res.status(400).json({ error: 'Title, slug, and body content are required.' });
+    }
+    const db = getDb();
+    if (db.prepare('SELECT id FROM pages WHERE slug = ?').get(slug)) {
+      return res.status(409).json({ error: 'Page slug already exists.' });
+    }
+
+    const ins = db
+      .prepare(
+        `INSERT INTO pages (slug, page_type, title_en, title_hi, excerpt_en, excerpt_hi, body_en, body_hi, is_published)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`
+      )
+      .run(slug, pageType, titleEn, titleHi, excerptEn, excerptHi, bodyEn, bodyHi);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.page_created',
+      entityType: 'page',
+      entityId: Number(ins.lastInsertRowid),
+      details: slug,
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+
+  router.put('/admin/pages/:id', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Page not found.' });
+
+    const titleEn = String(req.body?.title_en ?? existing.title_en).trim();
+    const titleHi = String(req.body?.title_hi ?? existing.title_hi).trim();
+    const bodyEn = String(req.body?.body_en ?? existing.body_en).trim();
+    const bodyHi = String(req.body?.body_hi ?? existing.body_hi).trim();
+    const isPublished = req.body?.is_published !== undefined ? (req.body.is_published ? 1 : 0) : existing.is_published;
+
+    db.prepare(
+      `UPDATE pages SET title_en = ?, title_hi = ?, body_en = ?, body_hi = ?, is_published = ?, updated_at = datetime('now') WHERE id = ?`
+    ).run(titleEn, titleHi, bodyEn, bodyHi, isPublished as number, id);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.page_updated',
+      entityType: 'page',
+      entityId: id,
+      details: String(existing.slug),
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  // Brand & System Settings
+  router.get('/admin/settings', requirePermission(['settings.view', 'settings.manage']), (_req, res) => {
+    res.json({ settings: getSettingsMap() });
+  });
+
+  router.put('/admin/settings', requirePermission('settings.manage'), (req: AuthedRequest, res) => {
+    const allowedKeys = [
+      'brand_name',
+      'brand_tagline_en',
+      'brand_tagline_hi',
+      'website_title',
+      'domain_name',
+      'primary_color',
+      'secondary_color',
+      'accent_color',
+      'contact_email',
+      'contact_phone',
+      'contact_address_en',
+      'contact_address_hi',
+      'smtp_host',
+      'smtp_port',
+      'smtp_from_name',
+      'smtp_from_email',
+      'seo_meta_description_en',
+      'seo_meta_description_hi',
+    ];
+    const updates = req.body?.settings || {};
+    const db = getDb();
+    const upsert = db.prepare(
+      `INSERT INTO settings (setting_key, setting_group, setting_value, updated_at)
+       VALUES (?, 'general', ?, datetime('now'))
+       ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
+    );
+
+    db.exec('BEGIN');
+    try {
+      for (const key of allowedKeys) {
+        if (updates[key] === undefined) continue;
+        let val = String(updates[key]).trim().slice(0, 400);
+        if (key === 'primary_color') val = sanitizeHexColor(val, '#1d4ed8');
+        if (key === 'secondary_color') val = sanitizeHexColor(val, '#0f172a');
+        if (key === 'accent_color') val = sanitizeHexColor(val, '#d97706');
+        upsert.run(key, val);
+      }
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'settings.updated',
+        entityType: 'settings',
+        entityId: 'system',
+        details: 'Updated brand/system settings.',
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true, settings: getSettingsMap() });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to save settings.' });
+    }
+  });
+
+  // Audit Logs
+  router.get('/admin/audit-logs', requirePermission('audit.view'), (req, res) => {
+    const db = getDb();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15));
+    const offset = (page - 1) * limit;
+
+    const whereSql = q
+      ? '(LOWER(actor_email) LIKE ? OR LOWER(action) LIKE ? OR LOWER(entity_type) LIKE ? OR LOWER(details) LIKE ?)'
+      : '1=1';
+    const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`] : [];
+
+    const total = (db.prepare(`SELECT COUNT(*) as c FROM audit_logs WHERE ${whereSql}`).get(...params) as { c: number }).c;
+    const items = db
+      .prepare(`SELECT * FROM audit_logs WHERE ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset);
+
+    res.json({
+      items,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
+  });
+
+  // Downloadable MySQL database.sql & Laravel cPanel Package metadata
+  router.get('/admin/deliverables/database-sql', requirePermission('dashboard.view'), (_req, res) => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'deliverables',
+      'taiyaridesk-laravel-phase1',
+      'database',
+      'database.sql'
+    );
+    if (!fs.existsSync(sqlPath)) {
+      return res.status(404).json({ error: 'MySQL database.sql deliverable not found.' });
+    }
+    res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="taiyaridesk_phase1_mysql.sql"');
+    return res.send(fs.readFileSync(sqlPath, 'utf-8'));
+  });
+
+  return router;
+}

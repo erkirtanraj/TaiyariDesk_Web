@@ -1,0 +1,510 @@
+import { ArrowRight, Clock, Play, Search, Trophy, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { apiRequest } from '../lib/api';
+import { pickLocale } from '../lib/i18n';
+import type {
+  AuthUser,
+  ExamCategory,
+  LeaderboardEntryItem,
+  Locale,
+  PublicTestSummary,
+  TestSeriesItem,
+} from '../types';
+import type { AppView } from './Navbar';
+
+interface TestSeriesCatalogProps {
+  categories: ExamCategory[];
+  locale: Locale;
+  user: AuthUser | null;
+  initialCategory?: string;
+  onNavigate: (view: AppView) => void;
+}
+
+function formatMinutes(seconds: number, locale: Locale): string {
+  const mins = Math.max(1, Math.round(seconds / 60));
+  return locale === 'hi' ? `${mins} मिनट` : `${mins} mins`;
+}
+
+function formatDurationClock(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function TestSeriesCatalog({
+  categories,
+  locale,
+  user,
+  initialCategory = 'all',
+  onNavigate,
+}: TestSeriesCatalogProps) {
+  const [selectedCat, setSelectedCat] = useState(initialCategory);
+  const [query, setQuery] = useState('');
+  const [series, setSeries] = useState<TestSeriesItem[]>([]);
+  const [freeTests, setFreeTests] = useState<PublicTestSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [startingTestId, setStartingTestId] = useState<number | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Leaderboard drawer state
+  const [lbModal, setLbModal] = useState<{
+    testTitle: string;
+    rankingStatus: string;
+    totalParticipants: number;
+    entries: LeaderboardEntryItem[];
+  } | null>(null);
+  const [lbLoading, setLbLoading] = useState(false);
+
+  const loadCatalog = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const params = new URLSearchParams();
+      if (selectedCat && selectedCat !== 'all') params.set('category', selectedCat);
+      if (query.trim()) params.set('q', query.trim());
+      const res = await apiRequest<{ series: TestSeriesItem[]; freeTests: PublicTestSummary[] }>(
+        `/api/public/test-series?${params.toString()}`
+      );
+      setSeries(res.series);
+      setFreeTests(res.freeTests);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load test series.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCat, query]);
+
+  useEffect(() => {
+    loadCatalog();
+  }, [loadCatalog]);
+
+  const handleStartTest = async (testId: number) => {
+    setErrorMsg('');
+    if (!user) {
+      onNavigate({ type: 'auth', mode: 'login' });
+      return;
+    }
+    setStartingTestId(testId);
+    try {
+      const res = await apiRequest<{ attemptId: number; resumed: boolean }>(
+        `/api/cbt/tests/${testId}/start`,
+        { method: 'POST' }
+      );
+      onNavigate({ type: 'cbt', attemptId: res.attemptId });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not start mock test.');
+    } finally {
+      setStartingTestId(null);
+    }
+  };
+
+  const handleBuyTestSeries = async (seriesId: number) => {
+    setErrorMsg('');
+    if (!user) {
+      onNavigate({ type: 'auth', mode: 'login' });
+      return;
+    }
+    try {
+      await apiRequest('/api/cart/items', {
+        method: 'POST',
+        body: { product_type: 'test_series', product_id: seriesId },
+      });
+      onNavigate({ type: 'checkout' });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add test series to cart.');
+    }
+  };
+
+  const handleOpenLeaderboard = async (testId: number) => {
+    setLbLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest<{
+        test: { title_en: string; title_hi: string };
+        rankingStatus: string;
+        totalParticipants: number;
+        entries: LeaderboardEntryItem[];
+      }>(`/api/public/leaderboard/${testId}`);
+      setLbModal({
+        testTitle: pickLocale(locale, res.test.title_en, res.test.title_hi),
+        rankingStatus: res.rankingStatus,
+        totalParticipants: res.totalParticipants,
+        entries: res.entries,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Leaderboard is currently unavailable.');
+    } finally {
+      setLbLoading(false);
+    }
+  };
+
+  return (
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
+      {/* Header & Search */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold text-blue-700">
+              {locale === 'hi'
+                ? 'कंप्यूटर आधारित टेस्ट (CBT) इंजन · द्विभाषी हिंदी/अंग्रेज़ी'
+                : 'Computer Based Test (CBT) Engine · Bilingual EN / HI'}
+            </p>
+            <h1 className="font-display text-3xl font-bold text-slate-900 mt-1.5 text-balance">
+              {locale === 'hi'
+                ? 'ऑनलाइन टेस्ट सीरीज़ और निःशुल्क मॉक टेस्ट'
+                : 'Online Test Series & Free CBT Mock Tests'}
+            </h1>
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+              {locale === 'hi'
+                ? 'वास्तविक परीक्षा इंटरफ़ेस, सर्वर-नियंत्रित टाइमर, निगेटिव मार्किंग, विस्तृत हल और ऑल-इंडिया रैंक के साथ अभ्यास करें।'
+                : 'Practice with real exam interface, server-authoritative timer, accurate negative marking, bilingual solutions, and All-India ranking.'}
+            </p>
+          </div>
+
+          <div className="relative w-full lg:w-80">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Search test series"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                locale === 'hi' ? 'SSC, रेलवे, CTET, JSSC खोजें...' : 'Search SSC, RRB, CTET, JSSC...'
+              }
+              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-blue-700"
+            />
+          </div>
+        </div>
+
+        {/* Category Segmented Filter */}
+        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg w-fit">
+          <button
+            type="button"
+            onClick={() => setSelectedCat('all')}
+            className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md cursor-pointer transition-colors ${
+              selectedCat === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCat(cat.slug)}
+              className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md cursor-pointer transition-colors ${
+                selectedCat === cat.slug ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {pickLocale(locale, cat.name_en, cat.name_hi)}
+            </button>
+          ))}
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => onNavigate({ type: 'store' })}
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer shrink-0"
+            >
+              {locale === 'hi' ? 'प्लान व स्टोर देखें' : 'View Plans & Store'}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Live Free Mock Tests Strip */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-slate-900">
+              {locale === 'hi' ? 'तुरंत शुरू करने के लिए निःशुल्क मॉक टेस्ट' : 'Free CBT Mock Tests Ready to Attempt'}
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              {locale === 'hi'
+                ? 'विज्ञापन-मुक्त CBT परीक्षा कक्ष · तुरंत परिणाम और विस्तृत व्याख्या'
+                : 'Zero-distraction CBT exam room · Instant scoring, Chart.js analytics & bilingual solutions'}
+            </p>
+          </div>
+          {!user && (
+            <button
+              type="button"
+              onClick={() => onNavigate({ type: 'auth', mode: 'register' })}
+              className="text-sm font-semibold text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              {locale === 'hi' ? 'निःशुल्क छात्र खाता बनाएं' : 'Create Free Student Account'}
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-44 rounded-xl bg-slate-200/70 animate-pulse" />
+            ))}
+          </div>
+        ) : freeTests.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+            No free mock tests published yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {freeTests.map((test) => (
+              <article
+                key={test.id}
+                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5 hover:border-slate-300 transition-colors"
+              >
+                <div>
+                  <p className="text-xs font-medium text-slate-500">
+                    {pickLocale(locale, test.exam_name_en || '', test.exam_name_hi || '')}
+                    <span aria-hidden="true" className="mx-1.5">·</span>
+                    <span className="text-emerald-700 font-semibold">
+                      {locale === 'hi' ? 'निःशुल्क मॉक' : 'Free CBT Mock'}
+                    </span>
+                    <span aria-hidden="true" className="mx-1.5">·</span>
+                    <span>{test.negative_marking ? 'Negative Marking On' : 'No Negative Marking'}</span>
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
+                    {pickLocale(locale, test.title_en, test.title_hi)}
+                  </h3>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-mono-num">
+                    <span>{test.question_count} Questions</span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>{test.total_marks} Marks</span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                      {formatMinutes(test.duration_seconds, locale)}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>{test.submission_count} Attempts</span>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLeaderboard(test.id)}
+                    disabled={lbLoading}
+                    className="text-xs font-semibold text-slate-700 hover:text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                    {locale === 'hi' ? 'लीडरबोर्ड देखें' : 'View Leaderboard'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={startingTestId === test.id}
+                    onClick={() => handleStartTest(test.id)}
+                    style={{ backgroundColor: 'var(--brand-primary)' }}
+                    className="px-4 py-2 text-sm font-semibold text-white rounded-lg inline-flex items-center gap-1.5 hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    {startingTestId === test.id
+                      ? locale === 'hi'
+                        ? 'प्रारंभ हो रहा है...'
+                        : 'Launching...'
+                      : user
+                      ? locale === 'hi'
+                        ? 'टेस्ट शुरू करें'
+                        : 'Start Mock Test'
+                      : locale === 'hi'
+                      ? 'शुरू करने के लिए साइन इन करें'
+                      : 'Sign In to Start'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Published Test Series Directory */}
+      <section className="space-y-5">
+        <div>
+          <h2 className="font-display text-2xl font-bold text-slate-900">
+            {locale === 'hi' ? 'प्रकाशित परीक्षा टेस्ट सीरीज़' : 'Published Test Series Packages'}
+          </h2>
+          <p className="text-sm text-slate-600 mt-1">
+            {locale === 'hi'
+              ? 'प्रत्येक टेस्ट सीरीज़ एडमिन पैनल द्वारा संचालित है और इसमें अनुभागीय व पूर्ण लंबाई के टेस्ट शामिल हैं।'
+              : 'Dynamic test series curated by TaiyariDesk faculty with full-length and sectional CBT papers.'}
+          </p>
+        </div>
+
+        {!loading && series.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+            No matching test series found for your filter.
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {series.map((s) => (
+              <article key={s.id} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">
+                      {pickLocale(locale, s.category_name_en, s.category_name_hi)}
+                      <span aria-hidden="true" className="mx-1.5">·</span>
+                      {pickLocale(locale, s.exam_name_en, s.exam_name_hi)}
+                      <span aria-hidden="true" className="mx-1.5">·</span>
+                      <span className="font-mono-num">{s.tests.length} Tests</span>
+                    </p>
+                    <h3 className="font-display text-xl font-bold text-slate-900 mt-1">
+                      {pickLocale(locale, s.title_en, s.title_hi)}
+                    </h3>
+                    <p className="text-sm text-slate-600 mt-1.5 max-w-3xl leading-relaxed">
+                      {pickLocale(locale, s.description_en, s.description_hi)}
+                    </p>
+                  </div>
+                  <div className="text-left md:text-right shrink-0 space-y-2">
+                    {s.is_paid ? (
+                      <>
+                        <div>
+                          <p className="font-mono-num text-xl font-bold text-slate-900">
+                            ₹{s.discount_price_inr || s.price_inr}
+                          </p>
+                          {s.discount_price_inr > 0 && s.discount_price_inr < s.price_inr && (
+                            <p className="text-xs text-slate-400 line-through font-mono-num">₹{s.price_inr}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleBuyTestSeries(s.id)}
+                          style={{ backgroundColor: 'var(--brand-primary)' }}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg hover:opacity-95 cursor-pointer whitespace-nowrap"
+                        >
+                          {locale === 'hi' ? 'टेस्ट सीरीज़ खरीदें' : 'Buy Test Series'}
+                        </button>
+                      </>
+                    ) : (
+                      <p className="text-sm font-bold text-emerald-700">
+                        {locale === 'hi' ? 'निःशुल्क अभ्यास' : 'Free Access'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {s.tests.length > 0 && (
+                  <div className="border-t border-slate-100 pt-4 divide-y divide-slate-100">
+                    {s.tests.map((tItem) => (
+                      <div
+                        key={tItem.id}
+                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">
+                            {pickLocale(locale, tItem.title_en, tItem.title_hi)}
+                          </p>
+                          <p className="text-xs text-slate-500 font-mono-num mt-0.5">
+                            {tItem.question_count} Qs · {tItem.total_marks} Marks ·{' '}
+                            {formatMinutes(tItem.duration_seconds, locale)} · Pass: {tItem.passing_marks} Marks
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenLeaderboard(tItem.id)}
+                            className="text-xs font-semibold text-slate-600 hover:text-blue-700 cursor-pointer"
+                          >
+                            {locale === 'hi' ? 'रैंक सूची' : 'Ranks'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={startingTestId === tItem.id}
+                            onClick={() => handleStartTest(tItem.id)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                          >
+                            {startingTestId === tItem.id
+                              ? 'Starting...'
+                              : locale === 'hi'
+                              ? 'मॉक दें'
+                              : 'Attempt Now'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Public Leaderboard Modal */}
+      {lbModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Examination Leaderboard"
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold text-blue-700">
+                  All-India Leaderboard · {lbModal.rankingStatus} Ranking ({lbModal.totalParticipants} Participants)
+                </p>
+                <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">{lbModal.testTitle}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close leaderboard"
+                onClick={() => setLbModal(null)}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto">
+              {lbModal.entries.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-8">
+                  No submissions recorded yet. Be the first candidate to set a benchmark score!
+                </p>
+              ) : (
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                      <th className="py-2 pr-3">Rank</th>
+                      <th className="py-2 px-3">Candidate</th>
+                      <th className="py-2 px-3 text-right">Score</th>
+                      <th className="py-2 px-3 text-right">Accuracy</th>
+                      <th className="py-2 px-3 text-right">Percentile</th>
+                      <th className="py-2 pl-3 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {lbModal.entries.map((row) => (
+                      <tr key={`${row.rank_position}-${row.display_name}`}>
+                        <td className="py-2.5 pr-3 font-mono-num font-bold text-slate-900">#{row.rank_position}</td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800">{row.display_name}</td>
+                        <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900">
+                          {row.final_score}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono-num text-slate-700">{row.accuracy}%</td>
+                        <td className="py-2.5 px-3 text-right font-mono-num text-blue-700">{row.percentile}%</td>
+                        <td className="py-2.5 pl-3 text-right font-mono-num text-slate-500">
+                          {formatDurationClock(row.time_taken_seconds)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

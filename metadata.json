@@ -1,0 +1,6 @@
+{
+  "name": "TaiyariDesk",
+  "description": "Learn • Prepare • Succeed — Bilingual competitive examination preparation portal, online test series, and LMS foundation for SSC, Railway, Teaching, and State PSC exams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
