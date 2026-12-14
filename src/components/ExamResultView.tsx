@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   CheckCircle2,
   Clock,
   Globe,
@@ -186,18 +185,9 @@ export function ExamResultView({
   );
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-10 space-y-6">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate({ type: 'student' })}
-          className="text-sm font-semibold text-slate-700 hover:text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {locale === 'hi' ? 'छात्र डैशबोर्ड पर वापस जाएं' : 'Back to Student Dashboard'}
-        </button>
-
+      <div className="flex flex-wrap items-center justify-end gap-4">
         <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg text-xs">
           <Globe className="w-3.5 h-3.5 text-slate-500 ml-1.5" />
           <button

@@ -518,6 +518,7 @@ export interface CourseSummaryItem {
   is_featured: number;
   certificate_enabled: number;
   min_completion_percent: number;
+  thumbnail_url?: string | null;
   category_slug: string;
   category_name_en: string;
   category_name_hi: string;

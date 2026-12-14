@@ -1,4 +1,16 @@
-import { ArrowLeft, CheckCircle2, KeyRound, ShieldCheck } from 'lucide-react';
+import {
+  CheckCircle2,
+  Gift,
+  KeyRound,
+  Lock,
+  LogIn,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Target,
+  User,
+  UserPlus,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import { pickLocale, t } from '../lib/i18n';
@@ -156,16 +168,8 @@ export function AuthViews({
   };
 
   return (
-    <main className="max-w-lg mx-auto px-4 py-12">
-      <button
-        type="button"
-        onClick={() => onNavigate({ type: 'home' })}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 mb-6 cursor-pointer"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        {t(locale, 'backToHome')}
-      </button>
-
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-lg mx-auto px-4 pt-8 pb-14">
       {/* First-Run Super Admin Setup Callout (when no Super Admin exists yet) */}
       {adminSetupRequired && mode !== 'setup-admin' && (
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start justify-between gap-4">
@@ -191,7 +195,36 @@ export function AuthViews({
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+      <div className="bg-white/95 border border-blue-200/80 rounded-2xl overflow-hidden shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="bg-gradient-to-r from-[#1d4ed8] via-[#1e3a8a] to-[#047857] px-6 py-5 text-white">
+          <p className="text-[11px] font-semibold tracking-wide text-amber-200 no-justify">
+            {locale === 'hi' ? 'TaiyariDesk छात्र एवं शिक्षक पोर्टल' : 'TaiyariDesk Student & Faculty Portal'}
+          </p>
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
+            {mode === 'login'
+              ? locale === 'hi'
+                ? 'अपने खाते में साइन इन करें'
+                : 'Sign In to Your Account'
+              : mode === 'register'
+              ? locale === 'hi'
+                ? 'नया छात्र खाता बनाएं'
+                : 'Create Your Student Account'
+              : mode === 'setup-admin'
+              ? 'Super Admin Account Setup'
+              : locale === 'hi'
+              ? 'पासवर्ड रीसेट करें'
+              : 'Reset Your Password'}
+          </h1>
+        </div>
+        <div className="p-6 sm:p-8">
         {/* Segmented Auth Mode Tabs */}
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg mb-6">
           <button
@@ -200,10 +233,11 @@ export function AuthViews({
               resetMessages();
               setMode('login');
             }}
-            className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer ${
-              mode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`flex-1 py-2 px-2 text-xs sm:text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              mode === 'login' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
             }`}
           >
+            <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {locale === 'hi' ? 'लॉगिन' : 'Sign In'}
           </button>
           <button
@@ -212,11 +246,12 @@ export function AuthViews({
               resetMessages();
               setMode('register');
             }}
-            className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer ${
-              mode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`flex-1 py-2 px-2 text-xs sm:text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              mode === 'register' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
             }`}
           >
-            {locale === 'hi' ? 'छात्र पंजीकरण' : 'Student Register'}
+            <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            {locale === 'hi' ? 'पंजीकरण' : 'Register'}
           </button>
           {adminSetupRequired && (
             <button
@@ -225,10 +260,11 @@ export function AuthViews({
                 resetMessages();
                 setMode('setup-admin');
               }}
-              className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer ${
-                mode === 'setup-admin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              className={`flex-1 py-2 px-2 text-xs sm:text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                mode === 'setup-admin' ? 'bg-red-600 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900'
               }`}
             >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Super Admin
             </button>
           )}
@@ -262,15 +298,18 @@ export function AuthViews({
               <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1">
                 Email Address
               </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -289,21 +328,25 @@ export function AuthViews({
                   Forgot password?
                 </button>
               </div>
-              <input
-                id="login-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <button
               type="submit"
               disabled={busy}
               style={{ backgroundColor: 'var(--brand-primary)' }}
-              className="w-full py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
+              <LogIn className="w-4 h-4" aria-hidden="true" />
               {busy ? 'Signing in...' : locale === 'hi' ? 'लॉगिन करें' : 'Sign In'}
             </button>
           </form>
@@ -325,92 +368,111 @@ export function AuthViews({
               <label htmlFor="reg-name" className="block text-xs font-semibold text-slate-700 mb-1">
                 Full Name
               </label>
-              <input
-                id="reg-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Rahul Kumar"
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="reg-name"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Rahul Kumar"
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-700 mb-1">
                   Email Address
                 </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                />
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
               <div>
                 <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-700 mb-1">
                   Mobile Number
                 </label>
-                <input
-                  id="reg-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                />
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                  <input
+                    id="reg-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91"
+                    className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
             </div>
             <div>
               <label htmlFor="reg-exam" className="block text-xs font-semibold text-slate-700 mb-1">
                 Target Examination (Optional)
               </label>
-              <select
-                id="reg-exam"
-                value={targetExamId}
-                onChange={(e) => setTargetExamId(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Select primary exam goal</option>
-                {popularExams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {pickLocale(locale, ex.name_en, ex.name_hi)}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <Target className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <select
+                  id="reg-exam"
+                  value={targetExamId}
+                  onChange={(e) => setTargetExamId(e.target.value)}
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">Select primary exam goal</option>
+                  {popularExams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {pickLocale(locale, ex.name_en, ex.name_hi)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
               <label htmlFor="reg-referral" className="block text-xs font-semibold text-slate-700 mb-1">
                 {locale === 'hi' ? 'रेफरल कोड (वैकल्पिक)' : 'Referral Code (Optional)'}
               </label>
-              <input
-                id="reg-referral"
-                value={referralCode}
-                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                placeholder="e.g. TDRAHUL12"
-                className="w-full px-3.5 py-2.5 text-sm font-mono uppercase border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Gift className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="reg-referral"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. TDRAHUL12"
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm font-mono uppercase border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div>
               <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 mb-1">
                 Password (min 8 chars, letter + number)
               </label>
-              <input
-                id="reg-password"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="reg-password"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <button
               type="submit"
               disabled={busy}
               style={{ backgroundColor: 'var(--brand-primary)' }}
-              className="w-full py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
               {busy ? 'Creating Account...' : locale === 'hi' ? 'पंजीकरण पूरा करें' : 'Create Student Account'}
             </button>
           </form>
@@ -430,48 +492,58 @@ export function AuthViews({
               <label htmlFor="admin-name" className="block text-xs font-semibold text-slate-700 mb-1">
                 Administrator Name
               </label>
-              <input
-                id="admin-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Platform Administrator"
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="admin-name"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Platform Administrator"
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div>
               <label htmlFor="admin-email" className="block text-xs font-semibold text-slate-700 mb-1">
                 Super Admin Email
               </label>
-              <input
-                id="admin-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@taiyaridesk.in"
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="admin-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@taiyaridesk.in"
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div>
               <label htmlFor="admin-password" className="block text-xs font-semibold text-slate-700 mb-1">
                 Strong Password (min 8 chars, letter + number)
               </label>
-              <input
-                id="admin-password"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-              />
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="admin-password"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               {busy ? 'Initializing...' : 'Claim Super Admin Account'}
             </button>
           </form>
@@ -493,21 +565,25 @@ export function AuthViews({
                   <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 mb-1">
                     Email Address
                   </label>
-                  <input
-                    id="forgot-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                  />
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                    <input
+                      id="forgot-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
                   style={{ backgroundColor: 'var(--brand-primary)' }}
-                  className="w-full py-2.5 text-sm font-semibold text-white rounded-lg cursor-pointer"
+                  className="w-full py-2.5 text-sm font-semibold text-white rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
+                  <KeyRound className="w-4 h-4" aria-hidden="true" />
                   {busy ? 'Issuing Reset Code...' : 'Request Reset Code'}
                 </button>
               </form>
@@ -517,40 +593,49 @@ export function AuthViews({
                   <label htmlFor="reset-token" className="block text-xs font-semibold text-slate-700 mb-1">
                     Reset Code
                   </label>
-                  <input
-                    id="reset-token"
-                    required
-                    value={resetTokenInput}
-                    onChange={(e) => setResetTokenInput(e.target.value)}
-                    className="w-full px-3.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-                  />
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                    <input
+                      id="reset-token"
+                      required
+                      value={resetTokenInput}
+                      onChange={(e) => setResetTokenInput(e.target.value)}
+                      className="w-full pl-9 pr-3.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label htmlFor="reset-new-password" className="block text-xs font-semibold text-slate-700 mb-1">
                     New Password
                   </label>
-                  <input
-                    id="reset-new-password"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                  />
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                    <input
+                      id="reset-new-password"
+                      type="password"
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
                 </div>
                 <button
                   type="submit"
                   disabled={busy}
                   style={{ backgroundColor: 'var(--brand-primary)' }}
-                  className="w-full py-2.5 text-sm font-semibold text-white rounded-lg cursor-pointer"
+                  className="w-full py-2.5 text-sm font-semibold text-white rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   {busy ? 'Updating...' : 'Set New Password'}
                 </button>
               </form>
             )}
           </div>
         )}
+        </div>
+      </div>
       </div>
     </main>
   );

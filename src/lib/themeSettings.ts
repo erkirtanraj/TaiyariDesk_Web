@@ -46,9 +46,12 @@ export interface SiteThemeSettings {
   rgb_blue_color: string;
   canvas_bg_color: string;
 
-  // Footer Styling
+  // Footer & Admin Sidebar Styling
   footer_bg_color: string;
   footer_text_color: string;
+  admin_sidebar_bg_color: string;
+  admin_sidebar_text_color: string;
+  admin_sidebar_active_color: string;
 
   // Typography & Layout
   body_text_align: 'justify' | 'left';
@@ -106,6 +109,9 @@ export const DEFAULT_SITE_SETTINGS: SiteThemeSettings = {
 
   footer_bg_color: '#020617',
   footer_text_color: '#cbd5e1',
+  admin_sidebar_bg_color: '#0f172a',
+  admin_sidebar_text_color: '#e2e8f0',
+  admin_sidebar_active_color: '#1d4ed8',
 
   body_text_align: 'justify',
   font_scale: 'normal',
@@ -152,6 +158,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       rgb_blue_color: '#1d4ed8',
       footer_bg_color: '#020617',
       footer_text_color: '#cbd5e1',
+      admin_sidebar_bg_color: '#0f172a',
+      admin_sidebar_text_color: '#e2e8f0',
+      admin_sidebar_active_color: '#1d4ed8',
       show_rgb_bar: '1',
     },
   },
@@ -170,6 +179,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       accent_color: '#15803d',
       footer_bg_color: '#0f172a',
       footer_text_color: '#cbd5e1',
+      admin_sidebar_bg_color: '#172554',
+      admin_sidebar_text_color: '#e2e8f0',
+      admin_sidebar_active_color: '#15803d',
       show_rgb_bar: '1',
     },
   },
@@ -188,6 +200,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       accent_color: '#1d4ed8',
       footer_bg_color: '#052e16',
       footer_text_color: '#d1fae5',
+      admin_sidebar_bg_color: '#052e16',
+      admin_sidebar_text_color: '#ecfdf5',
+      admin_sidebar_active_color: '#15803d',
       show_rgb_bar: '1',
     },
   },
@@ -206,6 +221,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       accent_color: '#15803d',
       footer_bg_color: '#1e1b2e',
       footer_text_color: '#e2e8f0',
+      admin_sidebar_bg_color: '#450a0a',
+      admin_sidebar_text_color: '#fef2f2',
+      admin_sidebar_active_color: '#dc2626',
       show_rgb_bar: '1',
     },
   },
@@ -224,6 +242,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       accent_color: '#15803d',
       footer_bg_color: '#020617',
       footer_text_color: '#cbd5e1',
+      admin_sidebar_bg_color: '#0f172a',
+      admin_sidebar_text_color: '#e2e8f0',
+      admin_sidebar_active_color: '#2563eb',
       show_rgb_bar: '1',
     },
   },
@@ -246,6 +267,9 @@ export const COLOR_SETTING_KEYS = [
   'canvas_bg_color',
   'footer_bg_color',
   'footer_text_color',
+  'admin_sidebar_bg_color',
+  'admin_sidebar_text_color',
+  'admin_sidebar_active_color',
 ] as const;
 
 export function sanitizeHex(value: unknown, fallback: string): string {
@@ -366,6 +390,13 @@ export function buildCssVariableMap(settings: SiteThemeSettings): Record<string,
     ? 'rgba(255, 255, 255, 0.14)'
     : '#e2e8f0';
 
+  const sidebarDark = isDarkColor(settings.admin_sidebar_bg_color);
+  const sidebarBorder = sidebarDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0';
+  const sidebarHover = sidebarDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)';
+  const sidebarMuted = sidebarDark ? 'rgba(226, 232, 240, 0.68)' : '#64748b';
+  const sidebarDanger = sidebarDark ? '#fca5a5' : '#b91c1c';
+  const sidebarActiveText = isDarkColor(settings.admin_sidebar_active_color) ? '#ffffff' : '#0f172a';
+
   return {
     '--brand-primary': settings.primary_color,
     '--brand-secondary': settings.secondary_color,
@@ -384,6 +415,14 @@ export function buildCssVariableMap(settings: SiteThemeSettings): Record<string,
     '--announcement-text': settings.announcement_text_color,
     '--footer-bg': settings.footer_bg_color,
     '--footer-text': settings.footer_text_color,
+    '--admin-sidebar-bg': settings.admin_sidebar_bg_color,
+    '--admin-sidebar-text': settings.admin_sidebar_text_color,
+    '--admin-sidebar-active': settings.admin_sidebar_active_color,
+    '--admin-sidebar-active-text': sidebarActiveText,
+    '--admin-sidebar-border': sidebarBorder,
+    '--admin-sidebar-hover': sidebarHover,
+    '--admin-sidebar-muted': sidebarMuted,
+    '--admin-sidebar-danger': sidebarDanger,
     '--body-text-align': settings.body_text_align,
     '--ui-font-scale': fontPct,
     '--ui-radius': radiusPx,

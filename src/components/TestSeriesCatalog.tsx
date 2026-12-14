@@ -1,4 +1,18 @@
-import { ArrowRight, Clock, Play, Search, Trophy, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  FileQuestion,
+  Layers,
+  Play,
+  Search,
+  ShoppingCart,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import { pickLocale } from '../lib/i18n';
@@ -139,53 +153,70 @@ export function TestSeriesCatalog({
   };
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
-      {/* Header & Search */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold text-blue-700">
-              {locale === 'hi'
-                ? 'कंप्यूटर आधारित टेस्ट (CBT) इंजन · द्विभाषी हिंदी/अंग्रेज़ी'
-                : 'Computer Based Test (CBT) Engine · Bilingual EN / HI'}
-            </p>
-            <h1 className="font-display text-3xl font-bold text-slate-900 mt-1.5 text-balance">
-              {locale === 'hi'
-                ? 'ऑनलाइन टेस्ट सीरीज़ और निःशुल्क मॉक टेस्ट'
-                : 'Online Test Series & Free CBT Mock Tests'}
-            </h1>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              {locale === 'hi'
-                ? 'वास्तविक परीक्षा इंटरफ़ेस, सर्वर-नियंत्रित टाइमर, निगेटिव मार्किंग, विस्तृत हल और ऑल-इंडिया रैंक के साथ अभ्यास करें।'
-                : 'Practice with real exam interface, server-authoritative timer, accurate negative marking, bilingual solutions, and All-India ranking.'}
-            </p>
-          </div>
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-8">
+      {/* Eye-catching Header Banner & Search */}
+      <section className="overflow-hidden rounded-2xl bg-white/95 border border-blue-200/80 shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="bg-gradient-to-r from-[#1e3a8a] via-[#1d4ed8] to-[#b91c1c] px-6 py-5 sm:px-8 sm:py-6 text-white">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="max-w-2xl flex items-start gap-4">
+              <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 backdrop-blur-xs">
+                <ClipboardCheck className="w-6 h-6 text-amber-200" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold tracking-wide text-amber-200 no-justify">
+                  {locale === 'hi'
+                    ? 'कंप्यूटर आधारित टेस्ट (CBT) इंजन · द्विभाषी हिंदी/अंग्रेज़ी'
+                    : 'Computer Based Test (CBT) Engine · Bilingual EN / HI'}
+                </p>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white mt-0.5 text-balance">
+                  {locale === 'hi'
+                    ? 'ऑनलाइन टेस्ट सीरीज़ और निःशुल्क मॉक टेस्ट'
+                    : 'Online Test Series & Free CBT Mock Tests'}
+                </h1>
+                <p className="text-sm text-blue-100 mt-1.5 leading-relaxed no-justify">
+                  {locale === 'hi'
+                    ? 'वास्तविक परीक्षा इंटरफ़ेस, सर्वर-नियंत्रित टाइमर, निगेटिव मार्किंग, विस्तृत हल और ऑल-इंडिया रैंक के साथ अभ्यास करें।'
+                    : 'Practice with real exam interface, server-authoritative timer, accurate negative marking, bilingual solutions, and All-India ranking.'}
+                </p>
+              </div>
+            </div>
 
-          <div className="relative w-full lg:w-80">
-            <Search
-              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label="Search test series"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                locale === 'hi' ? 'SSC, रेलवे, CTET, JSSC खोजें...' : 'Search SSC, RRB, CTET, JSSC...'
-              }
-              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-blue-700"
-            />
+            <div className="relative w-full lg:w-80 shrink-0">
+              <Search
+                className="w-4 h-4 text-blue-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Search test series"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  locale === 'hi' ? 'SSC, रेलवे, CTET, JSSC खोजें...' : 'Search SSC, RRB, CTET, JSSC...'
+                }
+                className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-white border border-white/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-300 shadow-xs"
+              />
+            </div>
           </div>
         </div>
 
         {/* Category Segmented Filter */}
+        <div className="px-6 py-3.5 sm:px-8 flex flex-wrap items-center justify-between gap-3 bg-white/95">
         <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg w-fit">
           <button
             type="button"
             onClick={() => setSelectedCat('all')}
-            className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md cursor-pointer transition-colors ${
-              selectedCat === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer transition-colors ${
+              selectedCat === 'all' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
             {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
@@ -195,13 +226,14 @@ export function TestSeriesCatalog({
               key={cat.id}
               type="button"
               onClick={() => setSelectedCat(cat.slug)}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md cursor-pointer transition-colors ${
-                selectedCat === cat.slug ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer transition-colors ${
+                selectedCat === cat.slug ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
               }`}
             >
               {pickLocale(locale, cat.name_en, cat.name_hi)}
             </button>
           ))}
+        </div>
         </div>
 
         {errorMsg && (
@@ -225,7 +257,8 @@ export function TestSeriesCatalog({
       <section className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="font-display text-2xl font-bold text-slate-900">
+            <h2 className="font-display text-2xl font-bold text-slate-900 flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" aria-hidden="true" />
               {locale === 'hi' ? 'तुरंत शुरू करने के लिए निःशुल्क मॉक टेस्ट' : 'Free CBT Mock Tests Ready to Attempt'}
             </h2>
             <p className="text-sm text-slate-600 mt-1">
@@ -276,17 +309,26 @@ export function TestSeriesCatalog({
                   <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
                     {pickLocale(locale, test.title_en, test.title_hi)}
                   </h3>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-mono-num">
-                    <span>{test.question_count} Questions</span>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>{test.total_marks} Marks</span>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 font-mono-num">
+                    <span className="inline-flex items-center gap-1">
+                      <FileQuestion className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                      {test.question_count} Questions
+                    </span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
                     <span className="inline-flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                      <Award className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                      {test.total_marks} Marks
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
                       {formatMinutes(test.duration_seconds, locale)}
                     </span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span>{test.submission_count} Attempts</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                      {test.submission_count} Attempts
+                    </span>
                   </div>
                 </div>
 
@@ -331,7 +373,8 @@ export function TestSeriesCatalog({
       {/* Published Test Series Directory */}
       <section className="space-y-5">
         <div>
-          <h2 className="font-display text-2xl font-bold text-slate-900">
+          <h2 className="font-display text-2xl font-bold text-slate-900 flex items-center gap-2">
+            <Layers className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
             {locale === 'hi' ? 'प्रकाशित परीक्षा टेस्ट सीरीज़' : 'Published Test Series Packages'}
           </h2>
           <p className="text-sm text-slate-600 mt-1">
@@ -380,13 +423,15 @@ export function TestSeriesCatalog({
                           type="button"
                           onClick={() => handleBuyTestSeries(s.id)}
                           style={{ backgroundColor: 'var(--brand-primary)' }}
-                          className="px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg hover:opacity-95 cursor-pointer whitespace-nowrap"
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg hover:opacity-95 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
+                          <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
                           {locale === 'hi' ? 'टेस्ट सीरीज़ खरीदें' : 'Buy Test Series'}
                         </button>
                       </>
                     ) : (
-                      <p className="text-sm font-bold text-emerald-700">
+                      <p className="text-sm font-bold text-emerald-700 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                         {locale === 'hi' ? 'निःशुल्क अभ्यास' : 'Free Access'}
                       </p>
                     )}
@@ -413,16 +458,18 @@ export function TestSeriesCatalog({
                           <button
                             type="button"
                             onClick={() => handleOpenLeaderboard(tItem.id)}
-                            className="text-xs font-semibold text-slate-600 hover:text-blue-700 cursor-pointer"
+                            className="text-xs font-semibold text-slate-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
                           >
+                            <Trophy className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
                             {locale === 'hi' ? 'रैंक सूची' : 'Ranks'}
                           </button>
                           <button
                             type="button"
                             disabled={startingTestId === tItem.id}
                             onClick={() => handleStartTest(tItem.id)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                           >
+                            <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                             {startingTestId === tItem.id
                               ? 'Starting...'
                               : locale === 'hi'
@@ -450,11 +497,16 @@ export function TestSeriesCatalog({
         >
           <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold text-blue-700">
-                  All-India Leaderboard · {lbModal.rankingStatus} Ranking ({lbModal.totalParticipants} Participants)
-                </p>
-                <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">{lbModal.testTitle}</h3>
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <Trophy className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-blue-700">
+                    All-India Leaderboard · {lbModal.rankingStatus} Ranking ({lbModal.totalParticipants} Participants)
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">{lbModal.testTitle}</h3>
+                </div>
               </div>
               <button
                 type="button"
@@ -507,6 +559,7 @@ export function TestSeriesCatalog({
           </div>
         </div>
       )}
+      </div>
     </main>
   );
 }

@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
@@ -10,15 +9,18 @@ import {
   Clock,
   Download,
   FileText,
+  Globe,
   GraduationCap,
   Lock,
   Play,
   Search,
   ShieldCheck,
+  Users,
   Video,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, getAuthToken } from '../lib/api';
+import { resolveCatalogImage } from '../lib/catalogMedia';
 import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
@@ -75,6 +77,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const loadCourses = useCallback(async () => {
     setLoading(true);
@@ -105,40 +108,56 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
   }, [loadCourses]);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 pb-6">
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            {locale === 'hi' ? 'ऑनलाइन कोचिंग एवं एलएमएस' : 'Online Coaching & Structured LMS'}
-          </p>
-          <h1 className="font-display text-3xl font-bold text-slate-900">
-            {locale === 'hi' ? 'प्रतियोगी परीक्षा कोर्स कैटलॉग' : 'Competitive Exam Courses'}
-          </h1>
-          <p className="text-sm text-slate-600 max-w-2xl">
-            {locale === 'hi'
-              ? 'SSC, रेलवे, CTET/JTET, JSSC/JPSC और बैंकिंग के लिए द्विभाषी वीडियो बैच, सुरक्षित पीडीएफ नोट्स, लाइव डाउट क्लासेस और सीबीटी अभ्यास।'
-              : 'Bilingual video batches, protected chapter PDF handbooks, graded assignments, live doubt classes, and integrated Phase 2 CBT practice tests.'}
-          </p>
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-6">
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#047857] via-[#1e3a8a] to-[#1d4ed8] text-white shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="px-6 py-5 sm:px-8 sm:py-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 backdrop-blur-xs">
+              <GraduationCap className="w-6 h-6 text-amber-200" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold tracking-wide text-amber-200 no-justify">
+                {locale === 'hi' ? 'ऑनलाइन कोचिंग एवं एलएमएस' : 'Online Coaching & Structured LMS'}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight">
+                {locale === 'hi' ? 'प्रतियोगी परीक्षा कोर्स कैटलॉग' : 'Competitive Exam Courses'}
+              </h1>
+              <p className="text-sm text-blue-100 max-w-2xl no-justify">
+                {locale === 'hi'
+                  ? 'SSC, रेलवे, CTET/JTET, JSSC/JPSC और बैंकिंग के लिए द्विभाषी वीडियो बैच, सुरक्षित पीडीएफ नोट्स, लाइव डाउट क्लासेस और सीबीटी अभ्यास।'
+                  : 'Bilingual video batches, protected chapter PDF handbooks, graded assignments, live doubt classes, and integrated Phase 2 CBT practice tests.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate({ type: 'verify-certificate' })}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-900 bg-white rounded-lg hover:bg-amber-50 transition-colors cursor-pointer self-start md:self-auto shrink-0 shadow-xs"
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+            {locale === 'hi' ? 'प्रमाणपत्र सत्यापित करें' : 'Verify Certificate'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate({ type: 'verify-certificate' })}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer self-start md:self-auto"
-        >
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          {locale === 'hi' ? 'प्रमाणपत्र सत्यापित करें' : 'Verify Certificate'}
-        </button>
-      </div>
+      </section>
 
       {/* Category Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setSelectedCat('all')}
-          className={`px-3.5 py-2 text-sm font-medium rounded-lg border transition-colors cursor-pointer ${
+          className={`px-3.5 py-2 text-sm font-semibold rounded-lg border transition-colors cursor-pointer ${
             selectedCat === 'all'
-              ? 'bg-slate-900 text-white border-slate-900'
-              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
           }`}
         >
           {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
@@ -236,59 +255,122 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {courses.map((course) => {
             const isFree = course.course_type === 'free';
             const hasDiscount =
               !isFree && course.discount_price_inr > 0 && course.discount_price_inr < course.price_inr;
             const enrolled = course.my_enrollment_status === 'active' || course.my_enrollment_status === 'completed';
+            const imgUrl = resolveCatalogImage({
+              thumbnailUrl: course.thumbnail_url,
+              categorySlug: course.category_slug,
+              slug: course.slug,
+            });
+            const imgKey = `course-${course.id}-${imgUrl}`;
 
             return (
               <article
                 key={course.id}
-                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5 hover:border-blue-300 transition-colors"
+                className="bg-white/95 border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md hover:border-blue-300 transition-all"
               >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <span className="font-semibold text-blue-700">
-                      {pickLocale(locale, course.category_name_en, course.category_name_hi)}
-                    </span>
-                    <span className="font-mono tabular-nums">
-                      {course.level} · {course.language.toUpperCase()}
-                    </span>
+                <div>
+                  {/* Course Cover Image with Measured Contrast Scrim */}
+                  <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
+                    {!brokenImages[imgKey] ? (
+                      <img
+                        src={imgUrl}
+                        alt={pickLocale(locale, course.title_en, course.title_hi)}
+                        referrerPolicy="no-referrer"
+                        onError={() => setBrokenImages((p) => ({ ...p, [imgKey]: true }))}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-slate-200 p-4">
+                        <GraduationCap className="w-9 h-9 text-emerald-400 mb-2" aria-hidden="true" />
+                        <span className="font-display font-semibold text-sm text-center">
+                          {pickLocale(locale, course.category_name_en, course.category_name_hi)}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/50 to-slate-950/10"
+                      aria-hidden="true"
+                    />
+                    <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2 text-white">
+                      <div className="drop-shadow-xs">
+                        <p className="text-[11px] font-semibold tracking-wide text-amber-200 no-justify">
+                          {pickLocale(locale, course.category_name_en, course.category_name_hi)}
+                          <span aria-hidden="true" className="mx-1.5 text-white/70">·</span>
+                          <span className="text-white/95">{course.level}</span>
+                        </p>
+                        <h2 className="font-display text-lg font-bold text-white leading-snug mt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate({ type: 'course-detail', slug: course.slug })}
+                            className="text-left hover:text-amber-300 transition-colors cursor-pointer"
+                          >
+                            {pickLocale(locale, course.title_en, course.title_hi)}
+                          </button>
+                        </h2>
+                      </div>
+                    </div>
                   </div>
 
-                  <h2 className="font-display text-xl font-bold text-slate-900 leading-snug">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate({ type: 'course-detail', slug: course.slug })}
-                      className="text-left hover:text-blue-700 transition-colors cursor-pointer"
-                    >
-                      {pickLocale(locale, course.title_en, course.title_hi)}
-                    </button>
-                  </h2>
+                  {/* All Current Available Course Details */}
+                  <div className="p-5 space-y-4">
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      {pickLocale(locale, course.short_description_en, course.short_description_hi)}
+                    </p>
 
-                  <p className="text-sm text-slate-600 line-clamp-2">
-                    {pickLocale(locale, course.short_description_en, course.short_description_hi)}
-                  </p>
+                    <dl className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        <dd className="font-mono-num truncate">
+                          {course.lesson_count || 0}{' '}
+                          {locale === 'hi' ? 'पाठ' : (course.lesson_count || 0) === 1 ? 'Lesson' : 'Lessons'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <FileText className="w-3.5 h-3.5 text-red-600 shrink-0" aria-hidden="true" />
+                        <dd className="font-mono-num truncate">
+                          {course.material_count || 0} {(course.material_count || 0) === 1 ? 'PDF' : 'PDFs'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <Video className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                        <dd className="font-mono-num truncate">
+                          {course.live_class_count || 0} {locale === 'hi' ? 'लाइव सत्र' : 'Live Classes'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        <dd className="font-mono-num truncate">{course.duration_label}</dd>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-600">
+                        <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                        <dd className="truncate uppercase">{course.language}</dd>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-600">
+                        <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                        <dd className="font-mono-num truncate">
+                          {course.enrolled_count || 0} {locale === 'hi' ? 'छात्र' : 'Learners'}
+                        </dd>
+                      </div>
+                    </dl>
 
-                  <p className="text-xs text-slate-500 font-mono tabular-nums">
-                    {course.lesson_count || 0}{' '}
-                    {locale === 'hi' ? 'पाठ' : (course.lesson_count || 0) === 1 ? 'Lesson' : 'Lessons'} ·{' '}
-                    {course.material_count || 0}{' '}
-                    {(course.material_count || 0) === 1 ? 'PDF' : 'PDFs'} · {course.live_class_count || 0}{' '}
-                    {locale === 'hi' ? 'लाइव सत्र' : 'Live'} · {course.duration_label}
-                  </p>
-
-                  <p className="text-xs text-slate-600">
-                    {locale === 'hi' ? 'शिक्षक:' : 'Faculty:'}{' '}
-                    <span className="font-medium text-slate-800">
-                      {pickLocale(locale, course.instructor_name_en, course.instructor_name_hi)}
-                    </span>
-                  </p>
+                    <p className="text-xs text-slate-600 flex items-center gap-1.5 pt-2 border-t border-slate-100 no-justify">
+                      <GraduationCap className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                      <span>
+                        {locale === 'hi' ? 'शिक्षक:' : 'Faculty:'}{' '}
+                        <span className="font-semibold text-slate-800">
+                          {pickLocale(locale, course.instructor_name_en, course.instructor_name_hi)}
+                        </span>
+                      </span>
+                    </p>
+                  </div>
                 </div>
 
-                <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-4">
+                <div className="px-5 py-4 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between gap-4">
                   <div>
                     {isFree ? (
                       <span className="font-display text-lg font-bold text-emerald-700">
@@ -308,8 +390,8 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                       </div>
                     )}
                     {enrolled && (
-                      <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1 mt-0.5 no-justify">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         {locale === 'hi' ? 'नामांकित' : 'Enrolled'}
                       </p>
                     )}
@@ -324,7 +406,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                           : { type: 'course-detail', slug: course.slug }
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {enrolled
                       ? locale === 'hi'
@@ -333,7 +415,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                       : locale === 'hi'
                       ? 'कोर्स देखें'
                       : 'View Course'}
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </article>
@@ -341,6 +423,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
           })}
         </div>
       )}
+      </div>
     </main>
   );
 }
@@ -497,39 +580,52 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
       {/* Hero Split */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 space-y-4">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 font-mono">
-              <span className="text-amber-400 font-semibold">
-                {pickLocale(locale, course.category_name_en, course.category_name_hi)}
-              </span>
-              <span>·</span>
-              <span>{course.level}</span>
-              <span>·</span>
-              <span>{course.language.toUpperCase()}</span>
-              <span>·</span>
-              <span>{course.duration_label}</span>
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight">
-              {pickLocale(locale, course.title_en, course.title_hi)}
-            </h1>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              {pickLocale(locale, course.description_en, course.description_hi)}
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-5 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4 text-amber-400" />
-                {pickLocale(locale, course.instructor_name_en, course.instructor_name_hi)}
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                <Clock className="w-4 h-4 text-sky-400" />
-                {course.starts_at || 'Open Enrollment'}
-              </span>
-              {course.certificate_enabled === 1 && (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <Award className="w-4 h-4" />
-                  {locale === 'hi' ? 'सत्यापित प्रमाणपत्र शामिल' : 'Verified Certificate Included'}
+          <div
+            className="relative bg-slate-900 text-white rounded-2xl overflow-hidden border border-slate-800"
+            style={{
+              backgroundImage: `linear-gradient(135deg, rgba(15, 23, 42, 0.90) 0%, rgba(15, 23, 42, 0.78) 60%, rgba(30, 58, 138, 0.78) 100%), url('${resolveCatalogImage({
+                thumbnailUrl: course.thumbnail_url,
+                categorySlug: course.category_slug,
+                slug: course.slug,
+              })}')`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          >
+            <div className="p-6 sm:p-8 space-y-4">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-200 font-mono">
+                <span className="text-amber-300 font-semibold">
+                  {pickLocale(locale, course.category_name_en, course.category_name_hi)}
                 </span>
-              )}
+                <span>·</span>
+                <span>{course.level}</span>
+                <span>·</span>
+                <span>{course.language.toUpperCase()}</span>
+                <span>·</span>
+                <span>{course.duration_label}</span>
+              </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight text-white">
+                {pickLocale(locale, course.title_en, course.title_hi)}
+              </h1>
+              <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                {pickLocale(locale, course.description_en, course.description_hi)}
+              </p>
+              <div className="pt-2 flex flex-wrap items-center gap-5 text-xs text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <GraduationCap className="w-4 h-4 text-amber-300" />
+                  {pickLocale(locale, course.instructor_name_en, course.instructor_name_hi)}
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                  <Clock className="w-4 h-4 text-sky-300" />
+                  {course.starts_at || 'Open Enrollment'}
+                </span>
+                {course.certificate_enabled === 1 && (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <Award className="w-4 h-4" />
+                    {locale === 'hi' ? 'सत्यापित प्रमाणपत्र शामिल' : 'Verified Certificate Included'}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -837,15 +933,6 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
               </div>
             ))}
           </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate({ type: 'courses' })}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {locale === 'hi' ? 'सभी कोर्स पर वापस जाएं' : 'Back to All Courses'}
-          </button>
         </aside>
       </div>
     </main>
@@ -862,7 +949,7 @@ interface CertificateVerifyViewProps {
   onNavigate: (view: AppView) => void;
 }
 
-export function CertificateVerifyView({ initialCode, locale, onNavigate }: CertificateVerifyViewProps) {
+export function CertificateVerifyView({ initialCode, locale }: CertificateVerifyViewProps) {
   const [code, setCode] = useState(initialCode || '');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
@@ -910,18 +997,31 @@ export function CertificateVerifyView({ initialCode, locale, onNavigate }: Certi
   };
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-12 space-y-6">
-      <div className="text-center space-y-2">
-        <ShieldCheck className="w-10 h-10 text-emerald-600 mx-auto" />
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-          {locale === 'hi' ? 'TaiyariDesk प्रमाणपत्र सत्यापन' : 'Verify TaiyariDesk Certificate'}
-        </h1>
-        <p className="text-sm text-slate-600">
-          {locale === 'hi'
-            ? 'सार्वजनिक सत्यापन के लिए अद्वितीय प्रमाणपत्र क्रमांक दर्ज करें। छात्रों की निजी जानकारी गोपनीय रखी जाती है।'
-            : 'Enter the unique certificate serial number to confirm authenticity. Private student account details are never exposed.'}
-        </p>
-      </div>
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-2xl mx-auto px-4 pt-6 pb-12 space-y-6">
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-[#047857] via-[#1e3a8a] to-[#1d4ed8] text-white shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="px-6 py-6 text-center space-y-2">
+          <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-6 h-6 text-amber-200" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+            {locale === 'hi' ? 'TaiyariDesk प्रमाणपत्र सत्यापन' : 'Verify TaiyariDesk Certificate'}
+          </h1>
+          <p className="text-sm text-blue-100 max-w-lg mx-auto no-justify">
+            {locale === 'hi'
+              ? 'सार्वजनिक सत्यापन के लिए अद्वितीय प्रमाणपत्र क्रमांक दर्ज करें। छात्रों की निजी जानकारी गोपनीय रखी जाती है।'
+              : 'Enter the unique certificate serial number to confirm authenticity. Private student account details are never exposed.'}
+          </p>
+        </div>
+      </section>
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <label className="block space-y-1.5">
@@ -1004,14 +1104,6 @@ export function CertificateVerifyView({ initialCode, locale, onNavigate }: Certi
         </div>
       )}
 
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={() => onNavigate({ type: 'courses' })}
-          className="text-sm font-medium text-blue-700 hover:underline cursor-pointer"
-        >
-          ← {locale === 'hi' ? 'कोर्स कैटलॉग पर वापस जाएं' : 'Browse Courses'}
-        </button>
       </div>
     </main>
   );

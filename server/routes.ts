@@ -1756,6 +1756,9 @@ export function createApiRouter() {
     announcement_text_color: '#ffffff',
     footer_bg_color: '#020617',
     footer_text_color: '#cbd5e1',
+    admin_sidebar_bg_color: '#0f172a',
+    admin_sidebar_text_color: '#e2e8f0',
+    admin_sidebar_active_color: '#1d4ed8',
   };
 
   router.put('/admin/settings', requirePermission('settings.manage'), (req: AuthedRequest, res) => {
@@ -1793,6 +1796,9 @@ export function createApiRouter() {
       'announcement_text_color',
       'footer_bg_color',
       'footer_text_color',
+      'admin_sidebar_bg_color',
+      'admin_sidebar_text_color',
+      'admin_sidebar_active_color',
       'body_text_align',
       'font_scale',
       'ui_radius',

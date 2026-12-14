@@ -70,6 +70,21 @@ test('buildCssVariableMap emits dynamic header, footer, RGB, and font scale vari
   assert.equal(vars['--header-border'], 'rgba(255, 255, 255, 0.14)');
   assert.equal(vars['--ui-font-scale'], '95%');
   assert.equal(vars['--ui-radius'], '16px');
+  assert.equal(vars['--admin-sidebar-bg'], '#0f172a');
+  assert.equal(vars['--admin-sidebar-active'], '#1d4ed8');
+  assert.equal(vars['--admin-sidebar-active-text'], '#ffffff');
+  assert.equal(vars['--admin-sidebar-danger'], '#fca5a5');
+
+  const lightSidebarVars = buildCssVariableMap(
+    mergeSiteSettings({
+      admin_sidebar_bg_color: '#ffffff',
+      admin_sidebar_text_color: '#1e293b',
+      admin_sidebar_active_color: '#fde047',
+    })
+  );
+  assert.equal(lightSidebarVars['--admin-sidebar-bg'], '#ffffff');
+  assert.equal(lightSidebarVars['--admin-sidebar-active-text'], '#0f172a');
+  assert.equal(lightSidebarVars['--admin-sidebar-danger'], '#b91c1c');
 });
 
 test('getContrastRatio and isDarkColor validate WCAG contrast for all curated theme presets', () => {

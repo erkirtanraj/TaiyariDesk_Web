@@ -7,6 +7,7 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   CreditCard,
   Download,
@@ -19,6 +20,7 @@ import {
   LogOut,
   Play,
   Shield,
+  Target,
   User,
   Video,
 } from 'lucide-react';
@@ -535,32 +537,53 @@ export function StudentDashboard({
             <>
               {/* Real SQL Student KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <p className="text-xs text-slate-500">Completed Tests</p>
-                  <p className="font-mono-num text-2xl font-bold text-slate-900 mt-1">
-                    {hub?.analytics.totalAttempts ?? 0}
-                  </p>
+                <div className="rgb-kpi-blue rounded-xl p-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 no-justify">Completed Tests</p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
+                      {hub?.analytics.totalAttempts ?? 0}
+                    </p>
+                  </div>
+                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
+                    <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <p className="text-xs text-slate-500">Overall Accuracy</p>
-                  <p className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
-                    {hub?.analytics.overallAccuracy ?? 0}%
-                  </p>
+                <div className="rgb-kpi-green rounded-xl p-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 no-justify">Overall Accuracy</p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
+                      {hub?.analytics.overallAccuracy ?? 0}%
+                    </p>
+                  </div>
+                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
+                    <Target className="w-4 h-4" aria-hidden="true" />
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <p className="text-xs text-slate-500">Unread Alerts</p>
-                  <p className="font-mono-num text-2xl font-bold text-slate-900 mt-1">{unreadCount}</p>
+                <div className="rgb-kpi-red rounded-xl p-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 no-justify">Unread Alerts</p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">{unreadCount}</p>
+                  </div>
+                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" aria-hidden="true" />
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <p className="text-xs text-slate-500">Support Tickets</p>
-                  <p className="font-mono-num text-2xl font-bold text-slate-900 mt-1">{data.tickets.length}</p>
+                <div className="rgb-kpi-blue rounded-xl p-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 no-justify">Support Tickets</p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">{data.tickets.length}</p>
+                  </div>
+                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4 h-4" aria-hidden="true" />
+                  </div>
                 </div>
               </div>
 
               {/* Ongoing In-Progress CBT Attempts (Resume Session) */}
               {hub && hub.ongoingAttempts.length > 0 && (
                 <section className="bg-blue-50 border border-blue-200 rounded-xl p-5 space-y-3">
-                  <h2 className="font-display text-base font-bold text-blue-950">
+                  <h2 className="font-display text-base font-bold text-blue-950 flex items-center gap-2">
+                    <Play className="w-4 h-4 text-blue-700 fill-current shrink-0" aria-hidden="true" />
                     Ongoing Examination Session — Resume Now
                   </h2>
                   {hub.ongoingAttempts.map((oa) => (
@@ -581,8 +604,9 @@ export function StudentDashboard({
                         type="button"
                         onClick={() => onNavigate({ type: 'cbt', attemptId: oa.attempt_id })}
                         style={{ backgroundColor: 'var(--brand-primary)' }}
-                        className="px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer"
+                        className="px-4 py-2 text-xs font-semibold text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                       >
+                        <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                         Resume CBT Exam
                       </button>
                     </div>
@@ -593,24 +617,29 @@ export function StudentDashboard({
               {/* Target Exam Card */}
               <section className="bg-white border border-slate-200 rounded-xl p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">Primary Examination Goal</p>
-                    {data.targetExam ? (
-                      <>
-                        <h2 className="font-display text-xl font-bold text-slate-900 mt-1">
-                          {pickLocale(locale, data.targetExam.name_en, data.targetExam.name_hi)}
-                        </h2>
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <Target className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">Primary Examination Goal</p>
+                      {data.targetExam ? (
+                        <>
+                          <h2 className="font-display text-xl font-bold text-slate-900 mt-1">
+                            {pickLocale(locale, data.targetExam.name_en, data.targetExam.name_hi)}
+                          </h2>
+                          <p className="text-sm text-slate-600 mt-1">
+                            {data.targetExam.subject_count ?? 0} {t(locale, 'subjectsLabel')} ·{' '}
+                            {data.targetExam.topic_count ?? 0} {t(locale, 'topicsLabel')} ·{' '}
+                            {t(locale, 'upcomingDate')}: {formatExamDate(data.targetExam.upcoming_date, locale)}
+                          </p>
+                        </>
+                      ) : (
                         <p className="text-sm text-slate-600 mt-1">
-                          {data.targetExam.subject_count ?? 0} {t(locale, 'subjectsLabel')} ·{' '}
-                          {data.targetExam.topic_count ?? 0} {t(locale, 'topicsLabel')} ·{' '}
-                          {t(locale, 'upcomingDate')}: {formatExamDate(data.targetExam.upcoming_date, locale)}
+                          No target examination selected yet. Pick your primary goal to track its syllabus here.
                         </p>
-                      </>
-                    ) : (
-                      <p className="text-sm text-slate-600 mt-1">
-                        No target examination selected yet. Pick your primary goal to track its syllabus here.
-                      </p>
-                    )}
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-3">
                     {data.targetExam ? (

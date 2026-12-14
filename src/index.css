@@ -39,6 +39,14 @@
   --announcement-text: #ffffff;
   --footer-bg: #020617;
   --footer-text: #cbd5e1;
+  --admin-sidebar-bg: #0f172a;
+  --admin-sidebar-text: #e2e8f0;
+  --admin-sidebar-active: #1d4ed8;
+  --admin-sidebar-active-text: #ffffff;
+  --admin-sidebar-border: rgba(255, 255, 255, 0.12);
+  --admin-sidebar-hover: rgba(255, 255, 255, 0.08);
+  --admin-sidebar-muted: rgba(226, 232, 240, 0.68);
+  --admin-sidebar-danger: #fca5a5;
   --body-text-align: justify;
   --ui-radius: 12px;
 
@@ -176,6 +184,46 @@
   border-top: 2px solid var(--rgb-blue);
 }
 
+/* Vibrant yet WCAG-accessible RGB KPI Cards (adapt dynamically to Admin RGB Theme tokens) */
+.rgb-kpi-red {
+  background: linear-gradient(180deg, #fff5f5 0%, #ffffff 100%);
+  border: 1px solid #fecaca;
+  border-top: 3px solid var(--rgb-red);
+}
+.rgb-kpi-red .rgb-kpi-value {
+  color: var(--rgb-red);
+}
+.rgb-kpi-red .rgb-kpi-icon {
+  background-color: var(--rgb-red);
+  color: #ffffff;
+}
+
+.rgb-kpi-green {
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+  border: 1px solid #bbf7d0;
+  border-top: 3px solid var(--rgb-green);
+}
+.rgb-kpi-green .rgb-kpi-value {
+  color: var(--rgb-green);
+}
+.rgb-kpi-green .rgb-kpi-icon {
+  background-color: var(--rgb-green);
+  color: #ffffff;
+}
+
+.rgb-kpi-blue {
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+  border: 1px solid #bfdbfe;
+  border-top: 3px solid var(--rgb-blue);
+}
+.rgb-kpi-blue .rgb-kpi-value {
+  color: var(--rgb-blue);
+}
+.rgb-kpi-blue .rgb-kpi-icon {
+  background-color: var(--rgb-blue);
+  color: #ffffff;
+}
+
 /* Accessible high-contrast RGB semantic buttons */
 .rgb-btn-blue {
   background-color: var(--rgb-blue);
@@ -271,12 +319,67 @@
   color: var(--footer-text);
 }
 
+/* Dynamic Admin-Customizable Admin Sidebar Styling */
+.admin-sidebar-surface {
+  background-color: var(--admin-sidebar-bg);
+  color: var(--admin-sidebar-text);
+  border: 1px solid var(--admin-sidebar-border);
+}
+
+.admin-sidebar-muted {
+  color: var(--admin-sidebar-muted);
+}
+
+.admin-sidebar-divider {
+  border-color: var(--admin-sidebar-border);
+}
+
+.admin-sidebar-link {
+  color: var(--admin-sidebar-text);
+}
+.admin-sidebar-link:hover {
+  background-color: var(--admin-sidebar-hover);
+}
+
+.admin-sidebar-link-active {
+  background-color: var(--admin-sidebar-active);
+  color: var(--admin-sidebar-active-text);
+  font-weight: 600;
+}
+
+.admin-sidebar-danger {
+  color: var(--admin-sidebar-danger);
+}
+.admin-sidebar-danger:hover {
+  background-color: rgba(220, 38, 38, 0.14);
+}
+
 /* Responsive horizontal scroll helper for wide segmented filter strips on phones */
 .responsive-scroll-row {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
+}
+
+/* Luminous architectural library background image for Exam & Course Catalog sections */
+.academic-bg-section {
+  position: relative;
+  background-image:
+    linear-gradient(180deg, rgba(248, 250, 252, 0.80) 0%, rgba(241, 245, 249, 0.86) 55%, rgba(248, 250, 252, 0.90) 100%),
+    url('/src/assets/images/catalog_academic_bg_1797252798756.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.academic-bg-hero {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(248, 250, 252, 0.94) 100%),
+    url('/src/assets/images/catalog_academic_bg_1797252798756.jpg');
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
 }
 
 .text-balance {

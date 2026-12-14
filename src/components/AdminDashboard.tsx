@@ -485,30 +485,30 @@ export function AdminDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Admin Sidebar */}
         <aside className="lg:col-span-3 space-y-4">
-          <div className="bg-slate-900 text-white rounded-xl overflow-hidden">
+          <div className="admin-sidebar-surface rounded-xl overflow-hidden shadow-xs transition-colors duration-200">
             <div className="rgb-accent-bar" aria-hidden="true" />
             <div className="p-5">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs admin-sidebar-muted no-justify">
                 Admin Console · {user.roles.join(', ')}
               </p>
               <h1 className="font-display text-lg font-bold mt-1 truncate">{user.name}</h1>
-              <p className="text-xs text-slate-400 truncate">{user.email}</p>
+              <p className="text-xs admin-sidebar-muted truncate no-justify">{user.email}</p>
               {(can('settings.view') || can('settings.manage')) && (
                 <button
                   type="button"
                   onClick={() => setTab('settings')}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer"
+                  className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg admin-sidebar-link-active hover:opacity-95 transition-opacity cursor-pointer"
                 >
                   <Palette className="w-3.5 h-3.5" />
                   <span>{locale === 'hi' ? 'नेव बार, आइकन व रंग' : 'Nav Bar, Icons & Colors'}</span>
                 </button>
               )}
-              <div className="mt-3 pt-3 border-t border-slate-800 flex items-center gap-1.5">
+              <div className="mt-3 pt-3 border-t admin-sidebar-divider flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => onChangeLocale('en')}
-                  className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
-                    locale === 'en' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
+                  className={`flex-1 py-1.5 text-xs rounded-md font-semibold transition-colors cursor-pointer ${
+                    locale === 'en' ? 'admin-sidebar-link-active' : 'admin-sidebar-link opacity-80'
                   }`}
                 >
                   English
@@ -516,8 +516,8 @@ export function AdminDashboard({
                 <button
                   type="button"
                   onClick={() => onChangeLocale('hi')}
-                  className={`flex-1 py-1 text-xs rounded font-semibold cursor-pointer ${
-                    locale === 'hi' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
+                  className={`flex-1 py-1.5 text-xs rounded-md font-semibold transition-colors cursor-pointer ${
+                    locale === 'hi' ? 'admin-sidebar-link-active' : 'admin-sidebar-link opacity-80'
                   }`}
                 >
                   हिन्दी
@@ -526,7 +526,10 @@ export function AdminDashboard({
             </div>
           </div>
 
-          <nav aria-label="Admin navigation" className="bg-white border border-slate-200 rounded-xl p-2 space-y-1">
+          <nav
+            aria-label="Admin navigation"
+            className="admin-sidebar-surface rounded-xl p-2 space-y-1 shadow-xs transition-colors duration-200"
+          >
             {navItems
               .filter((i) => i.visible)
               .map((item) => {
@@ -537,9 +540,7 @@ export function AdminDashboard({
                     type="button"
                     onClick={() => setTab(item.id)}
                     className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
-                      tab === item.id
-                        ? 'bg-blue-50 text-blue-800 font-semibold'
-                        : 'text-slate-700 hover:bg-slate-50'
+                      tab === item.id ? 'admin-sidebar-link-active' : 'admin-sidebar-link'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -547,14 +548,16 @@ export function AdminDashboard({
                   </button>
                 );
               })}
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium rounded-lg text-red-700 hover:bg-red-50 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4 shrink-0" />
-              <span>{t(locale, 'signOut')}</span>
-            </button>
+            <div className="pt-1 mt-1 border-t admin-sidebar-divider">
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium rounded-lg admin-sidebar-danger transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>{t(locale, 'signOut')}</span>
+              </button>
+            </div>
           </nav>
         </aside>
 
@@ -577,25 +580,42 @@ export function AdminDashboard({
           {tab === 'overview' && overview && (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {[
-                  ['Total Users', overview.metrics.totalUsers],
-                  ['Registered Students', overview.metrics.totalStudents],
-                  ['Exam Categories', overview.metrics.totalCategories],
-                  ['Examinations', overview.metrics.totalExams],
-                  ['Subjects', overview.metrics.totalSubjects],
-                  ['Topics', overview.metrics.totalTopics],
-                  ['CMS Pages', overview.metrics.totalPages],
-                  ['Audit Events', overview.metrics.auditLogsCount],
-                ].map(([label, val]) => (
-                  <div key={String(label)} className="bg-white border border-slate-200 rounded-xl p-5">
-                    <p className="text-xs text-slate-500">{label}</p>
-                    <p className="font-mono-num text-2xl font-bold text-slate-900 mt-1">{val}</p>
-                  </div>
-                ))}
+                {(
+                  [
+                    { label: 'Total Users', val: overview.metrics.totalUsers, tone: 'rgb-kpi-red', icon: Users },
+                    { label: 'Registered Students', val: overview.metrics.totalStudents, tone: 'rgb-kpi-green', icon: GraduationCap },
+                    { label: 'Exam Categories', val: overview.metrics.totalCategories, tone: 'rgb-kpi-blue', icon: Layers },
+                    { label: 'Examinations', val: overview.metrics.totalExams, tone: 'rgb-kpi-red', icon: ClipboardList },
+                    { label: 'Subjects', val: overview.metrics.totalSubjects, tone: 'rgb-kpi-blue', icon: BookOpen },
+                    { label: 'Topics', val: overview.metrics.totalTopics, tone: 'rgb-kpi-red', icon: Database },
+                    { label: 'CMS Pages', val: overview.metrics.totalPages, tone: 'rgb-kpi-green', icon: FileText },
+                    { label: 'Audit Events', val: overview.metrics.auditLogsCount, tone: 'rgb-kpi-blue', icon: Activity },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className={`${item.tone} rounded-xl p-5 shadow-xs transition-transform duration-150 hover:-translate-y-0.5`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-600 no-justify leading-snug">
+                          {item.label}
+                        </p>
+                        <span className="rgb-kpi-icon inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 shadow-xs">
+                          <Icon className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                      </div>
+                      <p className="rgb-kpi-value font-mono-num text-3xl font-bold mt-2 tracking-tight">
+                        {item.val}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <section className="bg-white border border-slate-200 rounded-xl p-6">
+                <section className="bg-white border border-slate-200 rgb-top-blue rounded-xl p-6">
                   <h2 className="font-display text-lg font-bold text-slate-900 mb-4">7-Role RBAC Distribution</h2>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -617,7 +637,7 @@ export function AdminDashboard({
                   </div>
                 </section>
 
-                <section className="bg-white border border-slate-200 rounded-xl p-6">
+                <section className="bg-white border border-slate-200 rgb-top-green rounded-xl p-6">
                   <h2 className="font-display text-lg font-bold text-slate-900 mb-4">Recent Security Audit Trail</h2>
                   <div className="divide-y divide-slate-100 text-xs">
                     {overview.recentAuditLogs.map((log) => (

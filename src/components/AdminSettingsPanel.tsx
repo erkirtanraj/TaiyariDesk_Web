@@ -494,6 +494,42 @@ export function AdminSettingsPanel({
                 </div>
               </div>
 
+              {/* Admin Sidebar Color Pickers */}
+              <div className="space-y-2.5 pt-4 border-t border-slate-200">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Admin Sidebar Colors</h3>
+                  <p className="text-xs text-slate-500 no-justify">
+                    Customize the Admin Console panel and sidebar navigation colors on the left with instant live preview.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <ColorPickerField
+                    id="set-admin_sidebar_bg_color"
+                    label="Admin Sidebar Background"
+                    hint="Surface color of the admin left sidebar."
+                    value={draft.admin_sidebar_bg_color}
+                    disabled={!canManage}
+                    onChange={(v) => updateField('admin_sidebar_bg_color', v)}
+                  />
+                  <ColorPickerField
+                    id="set-admin_sidebar_text_color"
+                    label="Admin Sidebar Text & Icons"
+                    hint="Default text & icon color in admin sidebar."
+                    value={draft.admin_sidebar_text_color}
+                    disabled={!canManage}
+                    onChange={(v) => updateField('admin_sidebar_text_color', v)}
+                  />
+                  <ColorPickerField
+                    id="set-admin_sidebar_active_color"
+                    label="Active Sidebar Item Color"
+                    hint="Highlight fill for the selected admin tab."
+                    value={draft.admin_sidebar_active_color}
+                    disabled={!canManage}
+                    onChange={(v) => updateField('admin_sidebar_active_color', v)}
+                  />
+                </div>
+              </div>
+
               {/* Header Layout Toggles & Announcement Bar */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
                 <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">

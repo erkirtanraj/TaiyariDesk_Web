@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   CheckCircle2,
@@ -198,48 +197,63 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
   };
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
-      {/* Header Banner */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="max-w-2xl space-y-2">
-          <p className="text-xs font-semibold text-blue-700">
-            {locale === 'hi'
-              ? 'सुरक्षित रेज़रपे भुगतान · ₹ भारतीय रुपया · प्रीपेड प्लान एवं PDF स्टोर'
-              : 'Razorpay Verified Checkout · INR (₹) · Prepaid Exam Passes & Protected PDFs'}
-          </p>
-          <h1 className="font-display text-3xl font-bold text-slate-900 text-balance">
-            {locale === 'hi'
-              ? 'प्रीपेड एग्जाम पास और सुरक्षित PDF अध्ययन स्टोर'
-              : 'Prepaid Exam Passes & Protected Study Material Store'}
-          </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            {locale === 'hi'
-              ? 'बिना किसी ऑटो-डेबिट के पारदर्शी प्रीपेड सदस्यताएं। सत्यापित भुगतान के तुरंत बाद सभी वीडियो कोर्स, CBT टेस्ट सीरीज़ और सुरक्षित PDF अनलॉक हो जाते हैं।'
-              : 'Transparent prepaid validity plans with manual renewal and zero hidden auto-debit. Unlock paid video batches, CBT test series, and downloadable exam handbooks immediately upon server-verified payment.'}
-          </p>
-        </div>
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-8">
+      {/* Eye-catching Header Banner */}
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-[#b91c1c] via-[#1e3a8a] to-[#047857] text-white shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="px-6 py-5 sm:px-8 sm:py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="max-w-2xl flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 backdrop-blur-xs">
+              <ShoppingCart className="w-6 h-6 text-amber-200" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold tracking-wide text-amber-200 no-justify">
+                {locale === 'hi'
+                  ? 'सुरक्षित रेज़रपे भुगतान · ₹ भारतीय रुपया · प्रीपेड प्लान एवं PDF स्टोर'
+                  : 'Razorpay Verified Checkout · INR (₹) · Prepaid Exam Passes & Protected PDFs'}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white text-balance">
+                {locale === 'hi'
+                  ? 'प्रीपेड एग्जाम पास और सुरक्षित PDF अध्ययन स्टोर'
+                  : 'Prepaid Exam Passes & Protected Study Material Store'}
+              </h1>
+              <p className="text-sm text-blue-100 leading-relaxed no-justify">
+                {locale === 'hi'
+                  ? 'बिना किसी ऑटो-डेबिट के पारदर्शी प्रीपेड सदस्यताएं। सत्यापित भुगतान के तुरंत बाद सभी वीडियो कोर्स, CBT टेस्ट सीरीज़ और सुरक्षित PDF अनलॉक हो जाते हैं।'
+                  : 'Transparent prepaid validity plans with manual renewal and zero hidden auto-debit. Unlock paid video batches, CBT test series, and downloadable exam handbooks immediately upon server-verified payment.'}
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate(user ? { type: 'checkout' } : { type: 'auth', mode: 'login' })}
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 cursor-pointer"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            {locale === 'hi' ? 'कार्ट व चेकआउट' : 'Cart & Checkout'}
-            {cartCount > 0 && (
-              <span className="font-mono tabular-nums bg-white/20 px-2 py-0.5 rounded text-xs">{cartCount}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate({ type: 'courses' })}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4" />
-            {locale === 'hi' ? 'कोर्स देखें' : 'Browse Courses'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate(user ? { type: 'checkout' } : { type: 'auth', mode: 'login' })}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white rounded-lg hover:bg-amber-50 transition-colors cursor-pointer shadow-xs"
+            >
+              <ShoppingCart className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              {locale === 'hi' ? 'कार्ट व चेकआउट' : 'Cart & Checkout'}
+              {cartCount > 0 && (
+                <span className="font-mono tabular-nums bg-blue-700 text-white px-2 py-0.5 rounded text-xs">{cartCount}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate({ type: 'courses' })}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-white/15 border border-white/30 rounded-lg hover:bg-white/25 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-amber-200" aria-hidden="true" />
+              {locale === 'hi' ? 'कोर्स देखें' : 'Browse Courses'}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -586,6 +600,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
           })}
         </div>
       </section>
+      </div>
     </main>
   );
 }
@@ -1010,28 +1025,39 @@ export function CartCheckoutView({ locale, user, onNavigate }: CartCheckoutViewP
   }
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <button
-            type="button"
-            onClick={() => onNavigate({ type: 'store' })}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 mb-2 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {locale === 'hi' ? 'प्लान व PDF स्टोर पर वापस जाएं' : 'Back to Plans & Store'}
-          </button>
-          <h1 className="font-display text-3xl font-bold text-slate-900">
-            {locale === 'hi' ? 'शॉपिंग कार्ट और सुरक्षित चेकआउट' : 'Shopping Cart & Verified Checkout'}
-          </h1>
-        </div>
-        {config && (
-          <div className="text-xs font-mono text-slate-600 bg-white border border-slate-200 rounded-lg px-3.5 py-2">
-            Razorpay · {config.gateway.mode.toUpperCase()} MODE
-            {config.gateway.simulatorAvailable && !config.gateway.hasRealKeys ? ' (Server Simulator)' : ''}
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-6">
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-[#1d4ed8] via-[#1e3a8a] to-[#047857] text-white shadow-md">
+        <div
+          className="h-1 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+          }}
+          aria-hidden="true"
+        />
+        <div className="px-6 py-5 sm:px-8 sm:py-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+              <ShoppingCart className="w-6 h-6 text-amber-200" aria-hidden="true" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-amber-200 no-justify">
+                {locale === 'hi' ? 'सुरक्षित भुगतान एवं कूपन छूट' : 'Verified Payment & Coupon Checkout'}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white mt-0.5">
+                {locale === 'hi' ? 'शॉपिंग कार्ट और सुरक्षित चेकआउट' : 'Shopping Cart & Verified Checkout'}
+              </h1>
+            </div>
           </div>
-        )}
-      </div>
+          {config && (
+            <div className="text-xs font-mono text-white bg-white/15 border border-white/25 rounded-lg px-3.5 py-2">
+              Razorpay · {config.gateway.mode.toUpperCase()} MODE
+              {config.gateway.simulatorAvailable && !config.gateway.hasRealKeys ? ' (Server Simulator)' : ''}
+            </div>
+          )}
+        </div>
+      </section>
 
       {feedback && (
         <div
@@ -1729,6 +1755,7 @@ export function CartCheckoutView({ locale, user, onNavigate }: CartCheckoutViewP
           </div>
         </div>
       )}
+      </div>
     </main>
   );
 }
