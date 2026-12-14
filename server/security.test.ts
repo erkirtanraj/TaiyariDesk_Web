@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hashPassword,
   verifyPassword,
+  verifySecretTimingSafe,
   hasPermission,
   sanitizeSlug,
   sanitizeUrl,
@@ -16,6 +17,13 @@ test('scrypt password hashing verifies matching password and rejects wrong passw
   assert.ok(hash.startsWith('scrypt$'));
   assert.equal(verifyPassword('Taiyari2026!', hash), true);
   assert.equal(verifyPassword('WrongPass99', hash), false);
+});
+
+test('verifySecretTimingSafe compares secrets in constant time and rejects mismatches or empty values', () => {
+  assert.equal(verifySecretTimingSafe('SuperSecret2026!', 'SuperSecret2026!'), true);
+  assert.equal(verifySecretTimingSafe('SuperSecret2026?', 'SuperSecret2026!'), false);
+  assert.equal(verifySecretTimingSafe('short', 'SuperSecret2026!'), false);
+  assert.equal(verifySecretTimingSafe('', ''), false);
 });
 
 test('RBAC hasPermission enforces super_admin override and granular role permissions', () => {

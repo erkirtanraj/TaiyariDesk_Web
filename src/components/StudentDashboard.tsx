@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
+import { CARD_PALETTE, getCardPalette } from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type {
   AuthUser,
@@ -615,7 +616,9 @@ export function StudentDashboard({
               )}
 
               {/* Target Exam Card */}
-              <section className="bg-white border border-slate-200 rounded-xl p-6">
+              <section className={`${CARD_PALETTE.green.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                <div className={`h-1 w-full ${CARD_PALETTE.green.topBar}`} aria-hidden="true" />
+                <div className="p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 mt-0.5">
@@ -664,11 +667,14 @@ export function StudentDashboard({
                     )}
                   </div>
                 </div>
+                </div>
               </section>
 
-              {/* Live Phase 2 Quick CBT Launcher + Phase 3 Honest Placeholder */}
+              {/* Live Phase 2 Quick CBT Launcher + Phase 3 Courses */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                <section className={`${CARD_PALETTE.blue.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                  <div className={`h-1 w-full ${CARD_PALETTE.blue.topBar}`} aria-hidden="true" />
+                  <div className="p-6 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
                       <BookOpen className="w-4 h-4 text-blue-700" />
@@ -677,19 +683,19 @@ export function StudentDashboard({
                     <button
                       type="button"
                       onClick={() => setTab('tests')}
-                      className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-blue-800 hover:underline cursor-pointer"
                     >
                       View All →
                     </button>
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-blue-200/60">
                     {freeMocks.slice(0, 3).map((m) => (
                       <div key={m.id} className="py-2.5 flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-slate-900 truncate">
                             {pickLocale(locale, m.title_en, m.title_hi)}
                           </p>
-                          <p className="text-xs text-slate-500 font-mono-num">
+                          <p className="text-xs text-slate-600 font-mono-num">
                             {m.question_count} Qs · {m.total_marks} Marks
                           </p>
                         </div>
@@ -697,16 +703,19 @@ export function StudentDashboard({
                           type="button"
                           disabled={startingTestId === m.id}
                           onClick={() => handleStartMockTest(m.id)}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg shrink-0 cursor-pointer"
                         >
                           {startingTestId === m.id ? '...' : 'Start'}
                         </button>
                       </div>
                     ))}
                   </div>
+                  </div>
                 </section>
 
-                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                <section className={`${CARD_PALETTE.red.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                  <div className={`h-1 w-full ${CARD_PALETTE.red.topBar}`} aria-hidden="true" />
+                  <div className="p-6 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
                       <GraduationCap className="w-4 h-4 text-blue-700" />
@@ -766,6 +775,7 @@ export function StudentDashboard({
                       </button>
                     </div>
                   )}
+                  </div>
                 </section>
               </div>
             </>
@@ -819,54 +829,60 @@ export function StudentDashboard({
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {lmsHub.enrolledCourses.map((c) => (
-                      <div key={c.course_id} className="border border-slate-200 rounded-xl p-5 space-y-3">
-                        <div className="flex items-center justify-between text-xs text-slate-500">
-                          <span>{pickLocale(locale, c.category_name_en, c.category_name_hi)}</span>
-                          <span className="font-mono uppercase font-semibold text-slate-700">{c.status}</span>
-                        </div>
-                        <h3 className="font-display text-base font-bold text-slate-900">
-                          {pickLocale(locale, c.title_en, c.title_hi)}
-                        </h3>
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-xs font-mono-num text-slate-600">
-                            <span>
-                              {c.completed_lessons}/{c.total_lessons} {locale === 'hi' ? 'पाठ पूर्ण' : 'lessons completed'}
-                            </span>
-                            <span className="font-bold text-emerald-700">{c.completion_percent}%</span>
+                    {lmsHub.enrolledCourses.map((c, idx) => {
+                      const tone = getCardPalette(c.category_name_en || c.slug, idx);
+                      return (
+                        <div key={c.course_id} className={`${tone.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                          <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                          <div className="p-5 space-y-3">
+                            <div className={`flex items-center justify-between text-xs font-semibold ${tone.bodyLabel}`}>
+                              <span>{pickLocale(locale, c.category_name_en, c.category_name_hi)}</span>
+                              <span className="font-mono uppercase">{c.status}</span>
+                            </div>
+                            <h3 className="font-display text-base font-bold text-slate-900">
+                              {pickLocale(locale, c.title_en, c.title_hi)}
+                            </h3>
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-xs font-mono-num text-slate-700">
+                                <span>
+                                  {c.completed_lessons}/{c.total_lessons} {locale === 'hi' ? 'पाठ पूर्ण' : 'lessons completed'}
+                                </span>
+                                <span className="font-bold text-emerald-700">{c.completion_percent}%</span>
+                              </div>
+                              <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-slate-200/70">
+                                <div className="h-full bg-emerald-600" style={{ width: `${c.completion_percent}%` }} />
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onNavigate({ type: 'learn', slug: c.slug, lessonId: c.last_lesson_id ?? undefined })
+                                }
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold ${tone.ctaButton} rounded-lg cursor-pointer`}
+                              >
+                                <Play className="w-3.5 h-3.5" />
+                                {locale === 'hi' ? 'क्लासरूम खोलें' : 'Resume Learning'}
+                              </button>
+                              {c.certificate_number && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    downloadAuthenticatedBlob(
+                                      `/api/student/certificates/${encodeURIComponent(c.certificate_number!)}/pdf`,
+                                      `${c.certificate_number}.pdf`
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 rounded-lg cursor-pointer"
+                                >
+                                  <Award className="w-3.5 h-3.5" /> Certificate PDF
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-emerald-600" style={{ width: `${c.completion_percent}%` }} />
-                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigate({ type: 'learn', slug: c.slug, lessonId: c.last_lesson_id ?? undefined })
-                            }
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
-                          >
-                            <Play className="w-3.5 h-3.5" />
-                            {locale === 'hi' ? 'क्लासरूम खोलें' : 'Resume Learning'}
-                          </button>
-                          {c.certificate_number && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                downloadAuthenticatedBlob(
-                                  `/api/student/certificates/${encodeURIComponent(c.certificate_number!)}/pdf`,
-                                  `${c.certificate_number}.pdf`
-                                )
-                              }
-                              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg cursor-pointer"
-                            >
-                              <Award className="w-3.5 h-3.5" /> Certificate PDF
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

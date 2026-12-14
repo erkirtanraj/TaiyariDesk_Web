@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
+import { getCardPalette } from '../lib/catalogMedia';
 import {
   calculateDiscountPercent,
   formatCouponRuleSummary,
@@ -306,107 +307,109 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
               const hasDisc = plan.discount_price_paise > 0 && plan.discount_price_paise < plan.price_paise;
               const effective = hasDisc ? plan.discount_price_paise : plan.price_paise;
               const isBusy = addingKey === `subscription_plan:${plan.id}`;
-              const topAccent =
-                idx % 3 === 0 ? 'rgb-top-blue' : idx % 3 === 1 ? 'rgb-top-green' : 'rgb-top-red';
+              const tone = getCardPalette(undefined, idx);
               return (
                 <article
                   key={plan.id}
-                  className={`bg-white rounded-xl p-6 flex flex-col justify-between gap-6 border ${topAccent} ${
-                    plan.is_featured ? 'border-blue-600 ring-1 ring-blue-600/20' : 'border-slate-200'
+                  className={`${tone.cardSurface} rounded-xl overflow-hidden flex flex-col justify-between border shadow-sm hover:shadow-md transition-all ${
+                    plan.is_featured ? 'ring-2 ring-blue-500/30' : ''
                   }`}
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono uppercase font-semibold text-blue-700">
-                        {plan.duration_days} {locale === 'hi' ? 'दिन वैधता' : 'Days Validity'}
-                      </span>
-                      {plan.is_featured === 1 && (
-                        <span className="font-semibold text-red-700">
-                          {locale === 'hi' ? 'सबसे लोकप्रिय' : 'Recommended'}
+                  <div>
+                    <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                    <div className="p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className={`font-mono uppercase font-bold ${tone.bodyLabel}`}>
+                          {plan.duration_days} {locale === 'hi' ? 'दिन वैधता' : 'Days Validity'}
                         </span>
-                      )}
-                    </div>
+                        {plan.is_featured === 1 && (
+                          <span className="font-bold text-red-700">
+                            {locale === 'hi' ? 'सबसे लोकप्रिय' : 'Recommended'}
+                          </span>
+                        )}
+                      </div>
 
-                    <div>
-                      <h3 className="font-display text-xl font-bold text-slate-900">
-                        {pickLocale(locale, plan.name_en, plan.name_hi)}
-                      </h3>
-                      <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                        {pickLocale(locale, plan.description_en, plan.description_hi)}
-                      </p>
-                    </div>
+                      <div>
+                        <h3 className="font-display text-xl font-bold text-slate-900">
+                          {pickLocale(locale, plan.name_en, plan.name_hi)}
+                        </h3>
+                        <p className="text-sm text-slate-700 mt-1.5 leading-relaxed">
+                          {pickLocale(locale, plan.description_en, plan.description_hi)}
+                        </p>
+                      </div>
 
-                    <div className="flex items-baseline gap-2.5 font-mono tabular-nums pt-1">
-                      <span className="font-display text-3xl font-bold text-slate-900">
-                        {formatInrFromPaiseUi(effective)}
-                      </span>
-                      {hasDisc && (
-                        <span className="text-sm text-slate-400 line-through">
-                          {formatInrFromPaiseUi(plan.price_paise)}
+                      <div className="flex items-baseline gap-2.5 font-mono tabular-nums pt-1">
+                        <span className="font-display text-3xl font-bold text-slate-900">
+                          {formatInrFromPaiseUi(effective)}
                         </span>
-                      )}
-                    </div>
+                        {hasDisc && (
+                          <span className="text-sm text-slate-500 line-through">
+                            {formatInrFromPaiseUi(plan.price_paise)}
+                          </span>
+                        )}
+                      </div>
 
-                    <ul className="space-y-2 pt-3 border-t border-slate-100 text-xs text-slate-700">
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>
-                          {plan.includes_all_test_series
-                            ? locale === 'hi'
-                              ? 'सभी सशुल्क और निःशुल्क CBT टेस्ट सीरीज़'
-                              : 'All Paid & Free CBT Test Series'
-                            : locale === 'hi'
-                            ? 'चयनित मॉक टेस्ट प्रवेश'
-                            : 'Selected Mock Tests'}
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2
-                          className={`w-4 h-4 shrink-0 ${
-                            plan.includes_all_courses ? 'text-emerald-600' : 'text-slate-300'
-                          }`}
-                        />
-                        <span className={plan.includes_all_courses ? '' : 'text-slate-400'}>
-                          {locale === 'hi' ? 'सभी सशुल्क वीडियो कोर्स बैच' : 'All Paid Video Course Batches'}
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2
-                          className={`w-4 h-4 shrink-0 ${
-                            plan.includes_all_pdfs ? 'text-emerald-600' : 'text-slate-300'
-                          }`}
-                        />
-                        <span className={plan.includes_all_pdfs ? '' : 'text-slate-400'}>
-                          {locale === 'hi' ? 'सभी सुरक्षित PDF नोट्स डाउनलोड' : 'All Protected PDF Notes Downloads'}
-                        </span>
-                      </li>
-                      {plan.attempt_limit_bonus > 0 && (
+                      <ul className={`space-y-2 pt-3 border-t ${tone.divider} text-xs text-slate-700`}>
                         <li className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                          <span className="font-mono tabular-nums">
-                            +{plan.attempt_limit_bonus}{' '}
-                            {locale === 'hi' ? 'अतिरिक्त CBT प्रयास' : 'Bonus CBT Re-attempts'}
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>
+                            {plan.includes_all_test_series
+                              ? locale === 'hi'
+                                ? 'सभी सशुल्क और निःशुल्क CBT टेस्ट सीरीज़'
+                                : 'All Paid & Free CBT Test Series'
+                              : locale === 'hi'
+                              ? 'चयनित मॉक टेस्ट प्रवेश'
+                              : 'Selected Mock Tests'}
                           </span>
                         </li>
-                      )}
-                      <li className="flex items-center gap-2 text-slate-500">
-                        <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
-                        <span>
-                          {locale === 'hi'
-                            ? 'प्रीपेड अवधि · कोई ऑटो-रिन्यूअल चार्ज नहीं'
-                            : 'Prepaid validity · Manual renewal only'}
-                        </span>
-                      </li>
-                    </ul>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-4 h-4 shrink-0 ${
+                              plan.includes_all_courses ? 'text-emerald-600' : 'text-slate-300'
+                            }`}
+                          />
+                          <span className={plan.includes_all_courses ? '' : 'text-slate-400'}>
+                            {locale === 'hi' ? 'सभी सशुल्क वीडियो कोर्स बैच' : 'All Paid Video Course Batches'}
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-4 h-4 shrink-0 ${
+                              plan.includes_all_pdfs ? 'text-emerald-600' : 'text-slate-300'
+                            }`}
+                          />
+                          <span className={plan.includes_all_pdfs ? '' : 'text-slate-400'}>
+                            {locale === 'hi' ? 'सभी सुरक्षित PDF नोट्स डाउनलोड' : 'All Protected PDF Notes Downloads'}
+                          </span>
+                        </li>
+                        {plan.attempt_limit_bonus > 0 && (
+                          <li className="flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                            <span className="font-mono tabular-nums">
+                              +{plan.attempt_limit_bonus}{' '}
+                              {locale === 'hi' ? 'अतिरिक्त CBT प्रयास' : 'Bonus CBT Re-attempts'}
+                            </span>
+                          </li>
+                        )}
+                        <li className="flex items-center gap-2 text-slate-600">
+                          <ShieldCheck className={`w-4 h-4 ${tone.bodyIcon} shrink-0`} />
+                          <span>
+                            {locale === 'hi'
+                              ? 'प्रीपेड अवधि · कोई ऑटो-रिन्यूअल चार्ज नहीं'
+                              : 'Prepaid validity · Manual renewal only'}
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className={`px-6 py-4 ${tone.footerBg} border-t`}>
                     {plan.is_active_for_user ? (
                       <button
                         type="button"
                         onClick={() => handleAddToCart('subscription_plan', plan.id, true)}
                         disabled={isBusy}
-                        className="w-full py-2.5 px-4 text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                        className="w-full py-2.5 px-4 text-sm font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer"
                       >
                         {locale === 'hi' ? 'सक्रिय पास — अवधि बढ़ाएं' : 'Active Pass — Extend Validity'}
                       </button>
@@ -415,12 +418,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleAddToCart('subscription_plan', plan.id, true)}
-                        style={{ backgroundColor: plan.is_featured ? 'var(--brand-primary)' : undefined }}
-                        className={`w-full py-2.5 px-4 text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60 ${
-                          plan.is_featured
-                            ? 'text-white hover:opacity-95'
-                            : 'text-white bg-slate-900 hover:bg-slate-800'
-                        }`}
+                        className={`w-full py-2.5 px-4 text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60 shadow-xs ${tone.ctaButton}`}
                       >
                         {isBusy
                           ? locale === 'hi'
@@ -523,37 +521,41 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {materials.map((m) => {
+          {materials.map((m, idx) => {
             const hasDisc = m.discount_price_paise > 0 && m.discount_price_paise < m.price_paise;
             const effective = hasDisc ? m.discount_price_paise : m.price_paise;
             const isBusy = addingKey === `pdf_material:${m.id}`;
+            const tone = getCardPalette(m.subject_name || m.title_en, idx);
             return (
               <article
                 key={m.id}
-                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5"
+                className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
               >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <span className="font-semibold text-blue-700">{m.subject_name}</span>
-                    <span className="font-mono tabular-nums">
-                      PDF · {Math.max(1, Math.round(m.file_size_bytes / 1024))} KB · {m.max_downloads} downloads
-                    </span>
+                <div>
+                  <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                  <div className="p-6 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className={`font-bold ${tone.bodyLabel}`}>{m.subject_name}</span>
+                      <span className="font-mono tabular-nums text-slate-600">
+                        PDF · {Math.max(1, Math.round(m.file_size_bytes / 1024))} KB · {m.max_downloads} downloads
+                      </span>
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-slate-900">
+                      {pickLocale(locale, m.title_en, m.title_hi)}
+                    </h3>
+                    <p className="text-sm text-slate-700 leading-relaxed">
+                      {pickLocale(locale, m.description_en, m.description_hi)}
+                    </p>
                   </div>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
-                    {pickLocale(locale, m.title_en, m.title_hi)}
-                  </h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    {pickLocale(locale, m.description_en, m.description_hi)}
-                  </p>
                 </div>
 
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
+                <div className={`px-6 py-4 ${tone.footerBg} border-t flex flex-wrap items-center justify-between gap-4`}>
                   <div className="flex items-baseline gap-2 font-mono tabular-nums">
                     <span className="font-display text-xl font-bold text-slate-900">
                       {formatInrFromPaiseUi(effective)}
                     </span>
                     {hasDisc && (
-                      <span className="text-xs text-slate-400 line-through">
+                      <span className="text-xs text-slate-500 line-through">
                         {formatInrFromPaiseUi(m.price_paise)}
                       </span>
                     )}
@@ -569,7 +571,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
                           setFeedback({ type: 'err', text: e instanceof Error ? e.message : 'Download failed.' });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       {locale === 'hi' ? 'सुरक्षित PDF डाउनलोड करें' : 'Download Unlocked PDF'}
@@ -580,7 +582,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleAddToCart('pdf_material', m.id, false)}
-                        className="px-3.5 py-2 text-xs font-semibold text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                        className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
                       >
                         {locale === 'hi' ? 'कार्ट में जोड़ें' : 'Add to Cart'}
                       </button>
@@ -588,7 +590,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleAddToCart('pdf_material', m.id, true)}
-                        className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                        className={`px-4 py-2 text-xs font-semibold ${tone.ctaButton} rounded-lg cursor-pointer shadow-xs`}
                       >
                         {locale === 'hi' ? 'खरीदें' : 'Buy PDF'}
                       </button>

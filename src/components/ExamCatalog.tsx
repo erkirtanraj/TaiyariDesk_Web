@@ -24,7 +24,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
-import { resolveCatalogImage } from '../lib/catalogMedia';
+import {
+  CARD_PALETTE,
+  getCardPalette,
+  resolveCatalogImage,
+  resolveCategoryAccent,
+} from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type { CmsPage, ExamCategory, ExamItem, Locale, SubjectItem } from '../types';
 import type { AppView } from './Navbar';
@@ -168,21 +173,24 @@ export function ExamDirectory({
           >
             {t(locale, 'allCategories')}
           </button>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => {
-                setCategory(c.slug);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
-                category === c.slug ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
-              }`}
-            >
-              {pickLocale(locale, c.name_en, c.name_hi)}
-            </button>
-          ))}
+          {categories.map((c) => {
+            const tabTone = CARD_PALETTE[resolveCategoryAccent(c.slug)];
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setCategory(c.slug);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                  category === c.slug ? tabTone.activeTab : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                }`}
+              >
+                {pickLocale(locale, c.name_en, c.name_hi)}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -213,15 +221,17 @@ export function ExamDirectory({
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {items.map((exam) => {
+            {items.map((exam, idx) => {
               const imgUrl = resolveCatalogImage({ categorySlug: exam.category_slug, slug: exam.slug });
               const imgKey = `dir-${exam.id}-${imgUrl}`;
+              const tone = getCardPalette(exam.category_slug || exam.slug, idx);
               return (
                 <article
                   key={exam.id}
-                  className="bg-white/95 border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md hover:border-blue-300 transition-all"
+                  className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
                 >
                   <div>
+                    <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
                     <div className="relative h-44 w-full bg-slate-900 overflow-hidden">
                       {!brokenImages[imgKey] ? (
                         <img
@@ -238,15 +248,15 @@ export function ExamDirectory({
                         </div>
                       )}
                       <div
-                        className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent"
+                        className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent"
                         aria-hidden="true"
                       />
                       <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2 text-white">
                         <div>
-                          <p className="text-[11px] font-medium text-slate-200 no-justify">
+                          <p className={`text-[11px] font-semibold ${tone.eyebrow} no-justify`}>
                             {pickLocale(locale, exam.category_name_en, exam.category_name_hi)}
-                            <span aria-hidden="true" className="mx-1.5">·</span>
-                            {exam.exam_level}
+                            <span aria-hidden="true" className="mx-1.5 text-white/70">·</span>
+                            <span className="text-white/95">{exam.exam_level}</span>
                           </p>
                           <h2 className="font-display text-lg font-bold text-white leading-tight mt-0.5">
                             {pickLocale(locale, exam.name_en, exam.name_hi)}
@@ -259,16 +269,16 @@ export function ExamDirectory({
                     </div>
 
                     <div className="p-5 space-y-3.5">
-                      <p className="text-xs font-medium text-slate-500 inline-flex items-center gap-1.5 no-justify">
-                        <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                      <p className={`text-xs font-semibold ${tone.bodyLabel} inline-flex items-center gap-1.5 no-justify`}>
+                        <Building2 className={`w-3.5 h-3.5 ${tone.bodyIcon} shrink-0`} aria-hidden="true" />
                         <span>{exam.conducting_body}</span>
                       </p>
-                      <p className="text-sm text-slate-600 leading-relaxed">
+                      <p className="text-sm text-slate-700 leading-relaxed">
                         {pickLocale(locale, exam.description_en, exam.description_hi)}
                       </p>
 
-                      <dl className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                        <div className="flex items-center gap-1.5 text-slate-700">
+                      <dl className={`pt-3 border-t ${tone.divider} grid grid-cols-2 gap-x-3 gap-y-2 text-xs`}>
+                        <div className="flex items-center gap-1.5 text-slate-800">
                           <Calendar className="w-3.5 h-3.5 text-red-600 shrink-0" aria-hidden="true" />
                           <dd className="font-mono-num truncate">
                             {exam.upcoming_date
@@ -278,18 +288,18 @@ export function ExamDirectory({
                               : 'Date TBA'}
                           </dd>
                         </div>
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <Award className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        <div className="flex items-center gap-1.5 text-slate-800">
+                          <Award className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                           <dd className="truncate">{exam.exam_level}</dd>
                         </div>
-                        <div className="flex items-center gap-1.5 text-slate-600">
-                          <Layers className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <Layers className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                           <dd className="font-mono-num truncate">
                             {exam.subject_count ?? 0} {t(locale, 'subjectsLabel')}
                           </dd>
                         </div>
-                        <div className="flex items-center gap-1.5 text-slate-600">
-                          <Target className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <Target className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                           <dd className="font-mono-num truncate">
                             {exam.topic_count ?? 0} {t(locale, 'topicsLabel')}
                           </dd>
@@ -297,14 +307,14 @@ export function ExamDirectory({
                       </dl>
                     </div>
                   </div>
-                  <div className="px-5 py-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <span className="text-xs font-medium text-slate-500">
+                  <div className={`px-5 py-3.5 ${tone.footerBg} border-t flex items-center justify-between gap-3`}>
+                    <span className={`text-xs font-semibold ${tone.footerMeta}`}>
                       {locale === 'hi' ? 'द्विभाषी पाठ्यक्रम' : 'Bilingual Syllabus'}
                     </span>
                     <button
                       type="button"
                       onClick={() => onNavigate({ type: 'exam-detail', slug: exam.slug })}
-                      className="text-sm font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      className={`text-sm font-bold ${tone.ctaText} inline-flex items-center gap-1 whitespace-nowrap cursor-pointer`}
                     >
                       {t(locale, 'exploreSyllabus')}
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -481,48 +491,53 @@ export function ExamDetailView({
         </div>
       ) : (
         <div className="space-y-6">
-          {syllabus.map((subj, idx) => (
-            <section key={subj.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="p-5 sm:p-6 border-b border-slate-100">
-                <h3 className="font-display text-lg font-bold text-slate-900">
-                  {String(idx + 1).padStart(2, '0')}. {pickLocale(locale, subj.name_en, subj.name_hi)}
-                </h3>
-                <p className="text-sm text-slate-600 mt-1">
-                  {pickLocale(locale, subj.description_en, subj.description_hi)}
-                </p>
-              </div>
-              {subj.topics && subj.topics.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 text-xs font-semibold text-slate-500 border-b border-slate-100">
-                        <th className="py-2.5 px-6">{t(locale, 'topicsLabel')}</th>
-                        <th className="py-2.5 px-6">{locale === 'hi' ? 'महत्व / भार' : 'Weightage'}</th>
-                        <th className="py-2.5 px-6">{locale === 'hi' ? 'कठिनाई' : 'Difficulty'}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {subj.topics.map((topic) => (
-                        <tr key={topic.id}>
-                          <td className="py-3 px-6 font-medium text-slate-900">
-                            {pickLocale(locale, topic.name_en, topic.name_hi)}
-                          </td>
-                          <td className="py-3 px-6 text-slate-600 font-mono-num">
-                            {topic.weightage_note || '—'}
-                          </td>
-                          <td className="py-3 px-6 text-slate-600">{topic.difficulty}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          {syllabus.map((subj, idx) => {
+            const tone = getCardPalette(undefined, idx);
+            return (
+              <section key={subj.id} className={`${tone.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                <div className={`p-5 sm:p-6 border-b ${tone.divider}`}>
+                  <h3 className="font-display text-lg font-bold text-slate-900">
+                    <span className={tone.bodyIcon}>{String(idx + 1).padStart(2, '0')}.</span>{' '}
+                    {pickLocale(locale, subj.name_en, subj.name_hi)}
+                  </h3>
+                  <p className="text-sm text-slate-700 mt-1">
+                    {pickLocale(locale, subj.description_en, subj.description_hi)}
+                  </p>
                 </div>
-              ) : (
-                <p className="p-5 text-sm text-slate-500">
-                  {locale === 'hi' ? 'टॉपिक शीघ्र जोड़े जाएंगे।' : 'Topics coming soon.'}
-                </p>
-              )}
-            </section>
-          ))}
+                {subj.topics && subj.topics.length > 0 ? (
+                  <div className="overflow-x-auto bg-white/85">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className={`${tone.footerBg} text-xs font-semibold ${tone.bodyLabel} border-b`}>
+                          <th className="py-2.5 px-6">{t(locale, 'topicsLabel')}</th>
+                          <th className="py-2.5 px-6">{locale === 'hi' ? 'महत्व / भार' : 'Weightage'}</th>
+                          <th className="py-2.5 px-6">{locale === 'hi' ? 'कठिनाई' : 'Difficulty'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {subj.topics.map((topic) => (
+                          <tr key={topic.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-6 font-medium text-slate-900">
+                              {pickLocale(locale, topic.name_en, topic.name_hi)}
+                            </td>
+                            <td className="py-3 px-6 text-slate-700 font-mono-num">
+                              {topic.weightage_note || '—'}
+                            </td>
+                            <td className="py-3 px-6 text-slate-700">{topic.difficulty}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="p-5 text-sm text-slate-600">
+                    {locale === 'hi' ? 'टॉपिक शीघ्र जोड़े जाएंगे।' : 'Topics coming soon.'}
+                  </p>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
       </div>
@@ -695,13 +710,15 @@ export function ContactView({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 space-y-5">
-          <div className="bg-white/95 border border-slate-200 rounded-xl p-6 space-y-4 text-sm shadow-xs">
+          <div className={`${CARD_PALETTE.blue.cardSurface} border rounded-xl overflow-hidden text-sm shadow-sm`}>
+            <div className={`h-1 w-full ${CARD_PALETTE.blue.topBar}`} aria-hidden="true" />
+            <div className="p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
                 <Mail className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-xs text-slate-500">Email</p>
+                <p className="text-xs font-semibold text-blue-900/75">Email</p>
                 <p className="font-medium text-slate-900 no-justify">{settings.contact_email || 'support@taiyaridesk.in'}</p>
               </div>
             </div>
@@ -710,7 +727,7 @@ export function ContactView({
                 <Phone className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-xs text-slate-500">Helpline</p>
+                <p className="text-xs font-semibold text-emerald-900/75">Helpline</p>
                 <p className="font-mono-num font-medium text-slate-900 no-justify">
                   {settings.contact_phone || '+91 80024 19000'}
                 </p>
@@ -721,16 +738,19 @@ export function ContactView({
                 <MapPin className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-xs text-slate-500">Office</p>
+                <p className="text-xs font-semibold text-red-900/75">Office</p>
                 <p className="text-slate-700">
                   {pickLocale(locale, settings.contact_address_en, settings.contact_address_hi)}
                 </p>
               </div>
             </div>
+            </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+        <div className={`${CARD_PALETTE.green.cardSurface} border rounded-xl overflow-hidden shadow-sm lg:col-span-7`}>
+          <div className={`h-1 w-full ${CARD_PALETTE.green.topBar}`} aria-hidden="true" />
+          <div className="p-6 sm:p-8">
           {submitted ? (
             <div className="py-8 text-center space-y-3">
               <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
@@ -838,6 +858,7 @@ export function ContactView({
               </button>
             </form>
           )}
+          </div>
         </div>
       </div>
       </div>

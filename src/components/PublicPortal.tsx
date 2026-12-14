@@ -27,21 +27,26 @@ import {
   Users,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { resolveCatalogImage } from '../lib/catalogMedia';
+import {
+  CARD_PALETTE,
+  getCardPalette,
+  resolveCatalogImage,
+  resolveCategoryAccent,
+} from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type { CatalogPreview, Locale, PublicBootstrap } from '../types';
 import type { AppView } from './Navbar';
+import { AnimatedNumber } from './AnimatedNumber';
 
 interface PublicPortalProps {
   bootstrap: PublicBootstrap;
   locale: Locale;
-  onChangeLocale: (next: Locale) => void;
   onNavigate: (view: AppView) => void;
 }
 
 const HERO_IMAGE_URL = '/src/assets/images/hero_exam_prep_1796658834628.jpg';
 
-export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: PublicPortalProps) {
+export function PublicPortal({ bootstrap, locale, onNavigate }: PublicPortalProps) {
   const [heroQuery, setHeroQuery] = useState('');
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [catalogTab, setCatalogTab] = useState<CatalogPreview['item_type']>('test_series');
@@ -77,44 +82,9 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
       case 'hero':
         return (
           <section key="hero" className="academic-bg-hero border-b border-slate-200">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 lg:pt-14 lg:pb-16">
-              {/* Utility strip: Tagline + Bilingual Switcher */}
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-slate-100">
-                <p className="text-sm font-medium text-slate-600">
-                  {brandName} <span aria-hidden="true" className="mx-1.5 text-slate-300">/</span> {tagline}
-                </p>
-
-                <div
-                  role="group"
-                  aria-label="Language switcher"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
-                >
-                  <Globe className="w-3.5 h-3.5 text-slate-500 ml-2 mr-1" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={() => onChangeLocale('en')}
-                    aria-pressed={locale === 'en'}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      locale === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeLocale('hi')}
-                    aria-pressed={locale === 'hi'}
-                    className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      locale === 'hi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    हिन्दी
-                  </button>
-                </div>
-              </div>
-
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14 lg:pt-12 lg:pb-16">
               {/* Balanced 2-Column Hero Split */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch pt-10">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
                 <div className="lg:col-span-7 flex flex-col justify-between gap-8">
                   <div className="space-y-5">
                     <h1 className="font-display text-balance text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.12]">
@@ -212,7 +182,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       {t(locale, 'categoriesLabel')}
                     </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl sm:text-3xl font-bold mt-1.5">
-                      {bootstrap.stats.categories}
+                      <AnimatedNumber value={bootstrap.stats.categories} />
                     </p>
                   </div>
                   <div className="rgb-kpi-icon w-9 h-9 rounded-lg flex items-center justify-center shrink-0">
@@ -225,7 +195,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       {t(locale, 'examsLabel')}
                     </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl sm:text-3xl font-bold mt-1.5">
-                      {bootstrap.stats.exams}
+                      <AnimatedNumber value={bootstrap.stats.exams} />
                     </p>
                   </div>
                   <div className="rgb-kpi-icon w-9 h-9 rounded-lg flex items-center justify-center shrink-0">
@@ -238,7 +208,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       {t(locale, 'subjectsLabel')}
                     </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl sm:text-3xl font-bold mt-1.5">
-                      {bootstrap.stats.subjects}
+                      <AnimatedNumber value={bootstrap.stats.subjects} />
                     </p>
                   </div>
                   <div className="rgb-kpi-icon w-9 h-9 rounded-lg flex items-center justify-center shrink-0">
@@ -251,7 +221,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                       {t(locale, 'topicsLabel')}
                     </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl sm:text-3xl font-bold mt-1.5">
-                      {bootstrap.stats.topics}
+                      <AnimatedNumber value={bootstrap.stats.topics} />
                     </p>
                   </div>
                   <div className="rgb-kpi-icon w-9 h-9 rounded-lg flex items-center justify-center shrink-0">
@@ -287,46 +257,51 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
 
               {/* Interactive Category Filter Segmented Control */}
               <div className="responsive-scroll-row mb-8">
-                <div className="inline-flex items-center gap-1.5 p-1 bg-white/90 border border-slate-200/80 rounded-lg shadow-xs">
+                <div className="inline-flex items-center gap-1.5 p-1 bg-white/95 border border-blue-200/80 rounded-lg shadow-xs">
                   <button
                     type="button"
                     onClick={() => setSelectedCat('all')}
-                    className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       selectedCat === 'all'
                         ? 'bg-blue-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-700 hover:text-slate-900 hover:bg-blue-50'
                     }`}
                   >
                     {t(locale, 'allCategories')}
                   </button>
-                  {bootstrap.categories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCat(cat.slug)}
-                      className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        selectedCat === cat.slug
-                          ? 'bg-blue-700 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {pickLocale(locale, cat.name_en, cat.name_hi)} ({cat.exam_count ?? 0})
-                    </button>
-                  ))}
+                  {bootstrap.categories.map((cat) => {
+                    const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCat(cat.slug)}
+                        className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          selectedCat === cat.slug
+                            ? tabTone.activeTab
+                            : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+                        }`}
+                      >
+                        {pickLocale(locale, cat.name_en, cat.name_hi)} ({cat.exam_count ?? 0})
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Exam Cards with Domain Photography & Complete Current Details */}
+              {/* Exam Cards with Domain Photography, RGB Palette Tint & Complete Current Details */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredPopularExams.map((exam) => {
                   const imgUrl = resolveCatalogImage({ categorySlug: exam.category_slug, slug: exam.slug });
                   const imgKey = `exam-${exam.id}-${imgUrl}`;
+                  const tone = CARD_PALETTE[resolveCategoryAccent(exam.category_slug || exam.slug)];
                   return (
                     <article
                       key={exam.id}
-                      className="bg-white/95 border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md hover:border-blue-300 transition-all"
+                      className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
                     >
                       <div>
+                        <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
                         {/* Card Visual Header with Measured Contrast Scrim */}
                         <div className="relative h-44 w-full bg-slate-900 overflow-hidden">
                           {!brokenImages[imgKey] ? (
@@ -344,15 +319,15 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                             </div>
                           )}
                           <div
-                            className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent"
+                            className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent"
                             aria-hidden="true"
                           />
                           <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2 text-white">
                             <div>
-                              <p className="text-[11px] font-medium text-slate-200 no-justify">
+                              <p className={`text-[11px] font-semibold ${tone.eyebrow} no-justify`}>
                                 {pickLocale(locale, exam.category_name_en, exam.category_name_hi)}
-                                <span aria-hidden="true" className="mx-1.5">·</span>
-                                {exam.exam_level}
+                                <span aria-hidden="true" className="mx-1.5 text-white/70">·</span>
+                                <span className="text-white/95">{exam.exam_level}</span>
                               </p>
                               <h3 className="font-display text-lg font-bold text-white leading-tight mt-0.5">
                                 {pickLocale(locale, exam.name_en, exam.name_hi)}
@@ -366,16 +341,16 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
 
                         {/* All Current Available Details */}
                         <div className="p-5 space-y-3.5">
-                          <p className="text-xs font-medium text-slate-500 inline-flex items-center gap-1.5 no-justify">
-                            <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                          <p className={`text-xs font-semibold ${tone.bodyLabel} inline-flex items-center gap-1.5 no-justify`}>
+                            <Building2 className={`w-3.5 h-3.5 ${tone.bodyIcon} shrink-0`} aria-hidden="true" />
                             <span>{exam.conducting_body}</span>
                           </p>
-                          <p className="text-sm text-slate-600 leading-relaxed">
+                          <p className="text-sm text-slate-700 leading-relaxed">
                             {pickLocale(locale, exam.description_en, exam.description_hi)}
                           </p>
 
-                          <dl className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                            <div className="flex items-center gap-1.5 text-slate-700">
+                          <dl className={`pt-3 border-t ${tone.divider} grid grid-cols-2 gap-x-3 gap-y-2 text-xs`}>
+                            <div className="flex items-center gap-1.5 text-slate-800">
                               <Calendar className="w-3.5 h-3.5 text-red-600 shrink-0" aria-hidden="true" />
                               <dd className="font-mono-num truncate">
                                 {exam.upcoming_date
@@ -385,18 +360,18 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                                   : 'Date TBA'}
                               </dd>
                             </div>
-                            <div className="flex items-center gap-1.5 text-slate-700">
-                              <Award className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                            <div className="flex items-center gap-1.5 text-slate-800">
+                              <Award className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                               <dd className="truncate">{exam.exam_level}</dd>
                             </div>
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <Layers className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                            <div className="flex items-center gap-1.5 text-slate-700">
+                              <Layers className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                               <dd className="font-mono-num truncate">
                                 {exam.subject_count ?? 0} {t(locale, 'subjectsLabel')}
                               </dd>
                             </div>
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <Target className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                            <div className="flex items-center gap-1.5 text-slate-700">
+                              <Target className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                               <dd className="font-mono-num truncate">
                                 {exam.topic_count ?? 0} {t(locale, 'topicsLabel')}
                               </dd>
@@ -405,14 +380,14 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                         </div>
                       </div>
 
-                      <div className="px-5 py-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-slate-500">
+                      <div className={`px-5 py-3.5 ${tone.footerBg} border-t flex items-center justify-between gap-3`}>
+                        <span className={`text-xs font-semibold ${tone.footerMeta}`}>
                           {locale === 'hi' ? 'द्विभाषी पाठ्यक्रम' : 'Bilingual Syllabus'}
                         </span>
                         <button
                           type="button"
                           onClick={() => onNavigate({ type: 'exam-detail', slug: exam.slug })}
-                          className="text-sm font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                          className={`text-sm font-bold ${tone.ctaText} inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer`}
                         >
                           {t(locale, 'exploreSyllabus')}
                           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -428,7 +403,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
 
       case 'featured_catalog':
         return (
-          <section id="featured-catalog" key="featured_catalog" className="py-16 bg-white border-b border-slate-200">
+          <section id="featured-catalog" key="featured_catalog" className="py-16 bg-slate-50/80 border-b border-slate-200">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
                 <div className="max-w-2xl">
@@ -441,23 +416,23 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
 
                 {/* Interactive Segmented Control */}
                 <div className="responsive-scroll-row">
-                  <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg shadow-xs">
                     {(
                       [
-                        ['test_series', t(locale, 'tabTestSeries'), ClipboardCheck],
-                        ['course', t(locale, 'tabCourses'), GraduationCap],
-                        ['free_mock', t(locale, 'tabFreeMocks'), PlayCircle],
-                        ['study_material', t(locale, 'tabStudyNotes'), FileText],
-                      ] as Array<[CatalogPreview['item_type'], string, typeof ClipboardCheck]>
-                    ).map(([key, label, TabIcon]) => (
+                        ['test_series', t(locale, 'tabTestSeries'), ClipboardCheck, 'bg-blue-700 text-white shadow-xs'],
+                        ['course', t(locale, 'tabCourses'), GraduationCap, 'bg-emerald-700 text-white shadow-xs'],
+                        ['free_mock', t(locale, 'tabFreeMocks'), PlayCircle, 'bg-red-600 text-white shadow-xs'],
+                        ['study_material', t(locale, 'tabStudyNotes'), FileText, 'bg-indigo-700 text-white shadow-xs'],
+                      ] as Array<[CatalogPreview['item_type'], string, typeof ClipboardCheck, string]>
+                    ).map(([key, label, TabIcon, activeCls]) => (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setCatalogTab(key)}
-                        className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                           catalogTab === key
-                            ? 'bg-emerald-700 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? activeCls
+                            : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
                         }`}
                       >
                         <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -469,15 +444,17 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredCatalog.map((item) => {
+                {filteredCatalog.map((item, idx) => {
                   const thumbUrl = resolveCatalogImage({ slug: item.exam_slug || item.title_en });
                   const imgKey = `cat-preview-${item.id}`;
+                  const tone = getCardPalette(item.exam_slug, idx);
                   return (
                     <article
                       key={item.id}
-                      className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md transition-all"
+                      className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
                     >
                       <div>
+                        <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
                         <div className="relative h-36 w-full bg-slate-900 overflow-hidden">
                           {!brokenImages[imgKey] ? (
                             <img
@@ -493,25 +470,27 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                             </div>
                           )}
                           <div
-                            className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/25 to-transparent"
+                            className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent"
                             aria-hidden="true"
                           />
-                          <p className="absolute left-4 bottom-2.5 text-[11px] font-medium text-slate-100 no-justify">
+                          <p className={`absolute left-4 bottom-2.5 text-[11px] font-semibold ${tone.eyebrow} no-justify`}>
                             {item.access_type}
-                            <span aria-hidden="true" className="mx-1.5">·</span>
-                            {locale === 'hi' ? `${item.phase_tag} मॉड्यूल` : `${item.phase_tag} Rollout`}
+                            <span aria-hidden="true" className="mx-1.5 text-white/70">·</span>
+                            <span className="text-white/95">
+                              {locale === 'hi' ? `${item.phase_tag} मॉड्यूल` : `${item.phase_tag} Rollout`}
+                            </span>
                           </p>
                         </div>
                         <div className="p-5">
                           <h3 className="font-display text-base font-bold text-slate-900">
                             {pickLocale(locale, item.title_en, item.title_hi)}
                           </h3>
-                          <p className="text-sm text-slate-600 mt-2">
+                          <p className="text-sm text-slate-700 mt-2">
                             {pickLocale(locale, item.meta_en, item.meta_hi)}
                           </p>
                         </div>
                       </div>
-                      <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                      <div className={`px-5 py-3.5 ${tone.footerBg} border-t flex items-center justify-between`}>
                         <button
                           type="button"
                           onClick={() =>
@@ -523,7 +502,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                               ? onNavigate({ type: 'exam-detail', slug: item.exam_slug })
                               : onNavigate({ type: 'exams' })
                           }
-                          className="text-sm font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          className={`text-sm font-bold ${tone.ctaText} inline-flex items-center gap-1 whitespace-nowrap cursor-pointer`}
                         >
                           {item.item_type === 'test_series' || item.item_type === 'free_mock'
                             ? locale === 'hi'
@@ -557,10 +536,12 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                 <p className="text-slate-600 mt-2">{subtitle}</p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+              <div className="bg-white border border-blue-200/80 rounded-xl overflow-hidden shadow-xs">
+                <div className="rgb-accent-bar" aria-hidden="true" />
+                <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr className="border-b border-blue-200/70 bg-blue-50/70 text-xs font-semibold text-blue-950">
                       <th className="py-3.5 px-5">{t(locale, 'examsLabel')}</th>
                       <th className="py-3.5 px-5">{t(locale, 'conductingBody')}</th>
                       <th className="py-3.5 px-5">{t(locale, 'examLevel')}</th>
@@ -601,6 +582,7 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           </section>
@@ -619,46 +601,50 @@ export function PublicPortal({ bootstrap, locale, onChangeLocale, onNavigate }: 
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {bootstrap.instructors.map((inst) => (
-                  <article
-                    key={inst.id}
-                    className="border border-slate-200 rounded-xl overflow-hidden bg-white flex flex-col"
-                  >
-                    <div className="aspect-square w-full bg-slate-100 overflow-hidden">
-                      {inst.avatar_url && !brokenImages[inst.avatar_url] ? (
-                        <img
-                          src={inst.avatar_url}
-                          alt={pickLocale(locale, inst.name_en, inst.name_hi)}
-                          referrerPolicy="no-referrer"
-                          onError={() => setBrokenImages((p) => ({ ...p, [inst.avatar_url]: true }))}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-200 text-slate-700 font-display text-2xl font-bold">
-                          {inst.name_en.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-6 flex-1 flex flex-col">
-                      <p className="text-xs font-medium text-slate-500 inline-flex items-center gap-1.5">
-                        <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
-                        <span>
-                          {inst.experience_years} {locale === 'hi' ? 'वर्ष अनुभव' : 'Years Experience'} ·{' '}
-                          {inst.qualification}
-                        </span>
-                      </p>
-                      <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
-                        {pickLocale(locale, inst.name_en, inst.name_hi)}
-                      </h3>
-                      <p className="text-sm font-medium text-blue-700 mt-1">
-                        {pickLocale(locale, inst.specialization_en, inst.specialization_hi)}
-                      </p>
-                      <p className="text-sm text-slate-600 mt-3 leading-relaxed">
-                        {pickLocale(locale, inst.bio_en, inst.bio_hi)}
-                      </p>
-                    </div>
-                  </article>
-                ))}
+                {bootstrap.instructors.map((inst, idx) => {
+                  const tone = getCardPalette(undefined, idx);
+                  return (
+                    <article
+                      key={inst.id}
+                      className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col shadow-sm hover:shadow-md transition-all`}
+                    >
+                      <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                      <div className="aspect-square w-full bg-slate-100 overflow-hidden">
+                        {inst.avatar_url && !brokenImages[inst.avatar_url] ? (
+                          <img
+                            src={inst.avatar_url}
+                            alt={pickLocale(locale, inst.name_en, inst.name_hi)}
+                            referrerPolicy="no-referrer"
+                            onError={() => setBrokenImages((p) => ({ ...p, [inst.avatar_url]: true }))}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-slate-200 text-slate-700 font-display text-2xl font-bold">
+                            {inst.name_en.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-6 flex-1 flex flex-col">
+                        <p className={`text-xs font-semibold ${tone.bodyLabel} inline-flex items-center gap-1.5`}>
+                          <Award className={`w-3.5 h-3.5 ${tone.bodyIcon} shrink-0`} aria-hidden="true" />
+                          <span>
+                            {inst.experience_years} {locale === 'hi' ? 'वर्ष अनुभव' : 'Years Experience'} ·{' '}
+                            {inst.qualification}
+                          </span>
+                        </p>
+                        <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
+                          {pickLocale(locale, inst.name_en, inst.name_hi)}
+                        </h3>
+                        <p className={`text-sm font-semibold ${tone.ctaText} mt-1`}>
+                          {pickLocale(locale, inst.specialization_en, inst.specialization_hi)}
+                        </p>
+                        <p className="text-sm text-slate-700 mt-3 leading-relaxed">
+                          {pickLocale(locale, inst.bio_en, inst.bio_hi)}
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </section>

@@ -14,6 +14,7 @@ import {
   validateEmail,
   validatePasswordStrength,
   verifyPassword,
+  verifySecretTimingSafe,
 } from './security.ts';
 import { attributeReferralOnRegistration } from './phase4Routes.ts';
 import {
@@ -172,8 +173,16 @@ export function requirePermission(required: string | string[]) {
   };
 }
 
+function getEnvBootstrapAdmin(): { email: string; password: string } | null {
+  const password = (process.env.ADMIN_BOOTSTRAP_PASSWORD || '').trim();
+  if (password.length < 8) return null;
+  const rawEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@taiyaridesk.in').trim().toLowerCase();
+  const email = validateEmail(rawEmail) ? rawEmail : 'admin@taiyaridesk.in';
+  return { email, password };
+}
+
 function isAdminSetupRequired(): boolean {
-  if ((process.env.ADMIN_BOOTSTRAP_PASSWORD || '').trim().length >= 8) {
+  if (getEnvBootstrapAdmin()) {
     return false;
   }
   const db = getDb();
@@ -432,6 +441,53 @@ export function createApiRouter() {
     }
 
     const db = getDb();
+
+    // Authoritative server-side env admin password override (if configured in environment)
+    const envAdmin = getEnvBootstrapAdmin();
+    if (envAdmin && cleanEmail === envAdmin.email) {
+      if (!verifySecretTimingSafe(cleanPass, envAdmin.password)) {
+        db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)`).run(cleanEmail, ip);
+        return res.status(401).json({ error: 'Invalid email or password.' });
+      }
+      const superRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('super_admin') as
+        | { id: number }
+        | undefined;
+      let existing = db
+        .prepare('SELECT id, status FROM users WHERE email = ?')
+        .get(cleanEmail) as { id: number; status: string } | undefined;
+      let adminUserId: number;
+      if (!existing) {
+        const ins = db
+          .prepare(
+            `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
+             VALUES (?, ?, ?, ?, 'en', 'active', datetime('now'))`
+          )
+          .run('TaiyariDesk Super Admin', cleanEmail, '+91 80024 19000', hashPassword(envAdmin.password));
+        adminUserId = Number(ins.lastInsertRowid);
+      } else {
+        if (existing.status !== 'active') {
+          return res.status(403).json({ error: 'This account is currently suspended. Contact support.' });
+        }
+        adminUserId = existing.id;
+      }
+      if (superRole) {
+        db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(adminUserId, superRole.id);
+      }
+      db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)`).run(cleanEmail, ip);
+      logAudit(db, {
+        actorUserId: adminUserId,
+        actorEmail: cleanEmail,
+        action: 'auth.login',
+        entityType: 'user',
+        entityId: adminUserId,
+        details: 'Super Admin signed in via unified Sign In.',
+        ipAddress: ip,
+      });
+      const token = createSessionForUser(adminUserId, req);
+      const user = loadUserWithRbac(adminUserId);
+      return res.json({ token, user });
+    }
+
     const row = db
       .prepare('SELECT id, password_hash, status FROM users WHERE email = ?')
       .get(cleanEmail) as { id: number; password_hash: string; status: string } | undefined;

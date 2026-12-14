@@ -32,6 +32,15 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+export function verifySecretTimingSafe(candidate: string, expected: string): boolean {
+  if (typeof candidate !== 'string' || typeof expected !== 'string' || !expected) {
+    return false;
+  }
+  const candDigest = crypto.createHash('sha256').update(candidate).digest();
+  const expDigest = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(candDigest, expDigest);
+}
+
 export function validateEmail(email: string): boolean {
   if (typeof email !== 'string') return false;
   const trimmed = email.trim().toLowerCase();

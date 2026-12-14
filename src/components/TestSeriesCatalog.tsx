@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
+import { CARD_PALETTE, getCardPalette, resolveCategoryAccent } from '../lib/catalogMedia';
 import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
@@ -221,18 +222,23 @@ export function TestSeriesCatalog({
           >
             {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
           </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCat(cat.slug)}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer transition-colors ${
-                selectedCat === cat.slug ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
-              }`}
-            >
-              {pickLocale(locale, cat.name_en, cat.name_hi)}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCat(cat.slug)}
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer transition-colors ${
+                  selectedCat === cat.slug
+                    ? tabTone.activeTab
+                    : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+                }`}
+              >
+                {pickLocale(locale, cat.name_en, cat.name_hi)}
+              </button>
+            );
+          })}
         </div>
         </div>
 
@@ -291,81 +297,88 @@ export function TestSeriesCatalog({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {freeTests.map((test) => (
-              <article
-                key={test.id}
-                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5 hover:border-slate-300 transition-colors"
-              >
-                <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    {pickLocale(locale, test.exam_name_en || '', test.exam_name_hi || '')}
-                    <span aria-hidden="true" className="mx-1.5">·</span>
-                    <span className="text-emerald-700 font-semibold">
-                      {locale === 'hi' ? 'निःशुल्क मॉक' : 'Free CBT Mock'}
-                    </span>
-                    <span aria-hidden="true" className="mx-1.5">·</span>
-                    <span>{test.negative_marking ? 'Negative Marking On' : 'No Negative Marking'}</span>
-                  </p>
-                  <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
-                    {pickLocale(locale, test.title_en, test.title_hi)}
-                  </h3>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 font-mono-num">
-                    <span className="inline-flex items-center gap-1">
-                      <FileQuestion className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
-                      {test.question_count} Questions
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Award className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                      {test.total_marks} Marks
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
-                      {formatMinutes(test.duration_seconds, locale)}
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                      {test.submission_count} Attempts
-                    </span>
+            {freeTests.map((test, idx) => {
+              const tone = getCardPalette(test.exam_name_en || test.title_en, idx);
+              return (
+                <article
+                  key={test.id}
+                  className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
+                >
+                  <div>
+                    <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                    <div className="p-6">
+                      <p className={`text-xs font-semibold ${tone.bodyLabel}`}>
+                        {pickLocale(locale, test.exam_name_en || '', test.exam_name_hi || '')}
+                        <span aria-hidden="true" className="mx-1.5 opacity-60">·</span>
+                        <span className="text-emerald-700 font-bold">
+                          {locale === 'hi' ? 'निःशुल्क मॉक' : 'Free CBT Mock'}
+                        </span>
+                        <span aria-hidden="true" className="mx-1.5 opacity-60">·</span>
+                        <span className="text-slate-600 font-medium">
+                          {test.negative_marking ? 'Negative Marking On' : 'No Negative Marking'}
+                        </span>
+                      </p>
+                      <h3 className="font-display text-lg font-bold text-slate-900 mt-1.5">
+                        {pickLocale(locale, test.title_en, test.title_hi)}
+                      </h3>
+                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700 font-mono-num">
+                        <span className="inline-flex items-center gap-1">
+                          <FileQuestion className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                          {test.question_count} Questions
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Award className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                          {test.total_marks} Marks
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
+                          {formatMinutes(test.duration_seconds, locale)}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Users className={`w-3.5 h-3.5 ${tone.bodyIcon}`} aria-hidden="true" />
+                          {test.submission_count} Attempts
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenLeaderboard(test.id)}
-                    disabled={lbLoading}
-                    className="text-xs font-semibold text-slate-700 hover:text-blue-700 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trophy className="w-3.5 h-3.5 text-amber-600" />
-                    {locale === 'hi' ? 'लीडरबोर्ड देखें' : 'View Leaderboard'}
-                  </button>
+                  <div className={`px-6 py-3.5 ${tone.footerBg} border-t flex flex-wrap items-center justify-between gap-3`}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenLeaderboard(test.id)}
+                      disabled={lbLoading}
+                      className={`text-xs font-bold ${tone.ctaText} inline-flex items-center gap-1.5 cursor-pointer`}
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                      {locale === 'hi' ? 'लीडरबोर्ड देखें' : 'View Leaderboard'}
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={startingTestId === test.id}
-                    onClick={() => handleStartTest(test.id)}
-                    style={{ backgroundColor: 'var(--brand-primary)' }}
-                    className="px-4 py-2 text-sm font-semibold text-white rounded-lg inline-flex items-center gap-1.5 hover:opacity-95 disabled:opacity-60 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    {startingTestId === test.id
-                      ? locale === 'hi'
-                        ? 'प्रारंभ हो रहा है...'
-                        : 'Launching...'
-                      : user
-                      ? locale === 'hi'
-                        ? 'टेस्ट शुरू करें'
-                        : 'Start Mock Test'
-                      : locale === 'hi'
-                      ? 'शुरू करने के लिए साइन इन करें'
-                      : 'Sign In to Start'}
-                  </button>
-                </div>
-              </article>
-            ))}
+                    <button
+                      type="button"
+                      disabled={startingTestId === test.id}
+                      onClick={() => handleStartTest(test.id)}
+                      className={`px-4 py-2 text-sm font-semibold ${tone.ctaButton} rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer shadow-xs`}
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      {startingTestId === test.id
+                        ? locale === 'hi'
+                          ? 'प्रारंभ हो रहा है...'
+                          : 'Launching...'
+                        : user
+                        ? locale === 'hi'
+                          ? 'टेस्ट शुरू करें'
+                          : 'Start Mock Test'
+                        : locale === 'hi'
+                        ? 'शुरू करने के लिए साइन इन करें'
+                        : 'Sign In to Start'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
@@ -390,99 +403,107 @@ export function TestSeriesCatalog({
           </div>
         ) : (
           <div className="space-y-5">
-            {series.map((s) => (
-              <article key={s.id} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">
-                      {pickLocale(locale, s.category_name_en, s.category_name_hi)}
-                      <span aria-hidden="true" className="mx-1.5">·</span>
-                      {pickLocale(locale, s.exam_name_en, s.exam_name_hi)}
-                      <span aria-hidden="true" className="mx-1.5">·</span>
-                      <span className="font-mono-num">{s.tests.length} Tests</span>
-                    </p>
-                    <h3 className="font-display text-xl font-bold text-slate-900 mt-1">
-                      {pickLocale(locale, s.title_en, s.title_hi)}
-                    </h3>
-                    <p className="text-sm text-slate-600 mt-1.5 max-w-3xl leading-relaxed">
-                      {pickLocale(locale, s.description_en, s.description_hi)}
-                    </p>
-                  </div>
-                  <div className="text-left md:text-right shrink-0 space-y-2">
-                    {s.is_paid ? (
-                      <>
-                        <div>
-                          <p className="font-mono-num text-xl font-bold text-slate-900">
-                            ₹{s.discount_price_inr || s.price_inr}
+            {series.map((s, idx) => {
+              const tone = getCardPalette(s.category_name_en || s.exam_name_en || s.title_en, idx);
+              return (
+                <article
+                  key={s.id}
+                  className={`${tone.cardSurface} border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all`}
+                >
+                  <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                  <div className="p-6 space-y-5">
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                      <div>
+                        <p className={`text-xs font-semibold ${tone.bodyLabel}`}>
+                          {pickLocale(locale, s.category_name_en, s.category_name_hi)}
+                          <span aria-hidden="true" className="mx-1.5 opacity-60">·</span>
+                          {pickLocale(locale, s.exam_name_en, s.exam_name_hi)}
+                          <span aria-hidden="true" className="mx-1.5 opacity-60">·</span>
+                          <span className="font-mono-num">{s.tests.length} Tests</span>
+                        </p>
+                        <h3 className="font-display text-xl font-bold text-slate-900 mt-1">
+                          {pickLocale(locale, s.title_en, s.title_hi)}
+                        </h3>
+                        <p className="text-sm text-slate-700 mt-1.5 max-w-3xl leading-relaxed">
+                          {pickLocale(locale, s.description_en, s.description_hi)}
+                        </p>
+                      </div>
+                      <div className="text-left md:text-right shrink-0 space-y-2">
+                        {s.is_paid ? (
+                          <>
+                            <div>
+                              <p className="font-mono-num text-xl font-bold text-slate-900">
+                                ₹{s.discount_price_inr || s.price_inr}
+                              </p>
+                              {s.discount_price_inr > 0 && s.discount_price_inr < s.price_inr && (
+                                <p className="text-xs text-slate-500 line-through font-mono-num">₹{s.price_inr}</p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleBuyTestSeries(s.id)}
+                              className={`px-3.5 py-1.5 text-xs font-semibold ${tone.ctaButton} rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs`}
+                            >
+                              <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
+                              {locale === 'hi' ? 'टेस्ट सीरीज़ खरीदें' : 'Buy Test Series'}
+                            </button>
+                          </>
+                        ) : (
+                          <p className="text-sm font-bold text-emerald-700 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                            {locale === 'hi' ? 'निःशुल्क अभ्यास' : 'Free Access'}
                           </p>
-                          {s.discount_price_inr > 0 && s.discount_price_inr < s.price_inr && (
-                            <p className="text-xs text-slate-400 line-through font-mono-num">₹{s.price_inr}</p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleBuyTestSeries(s.id)}
-                          style={{ backgroundColor: 'var(--brand-primary)' }}
-                          className="px-3.5 py-1.5 text-xs font-semibold text-white rounded-lg hover:opacity-95 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
-                          {locale === 'hi' ? 'टेस्ट सीरीज़ खरीदें' : 'Buy Test Series'}
-                        </button>
-                      </>
-                    ) : (
-                      <p className="text-sm font-bold text-emerald-700 inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                        {locale === 'hi' ? 'निःशुल्क अभ्यास' : 'Free Access'}
-                      </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {s.tests.length > 0 && (
+                      <div className={`border-t ${tone.divider} pt-3 divide-y divide-slate-200/70`}>
+                        {s.tests.map((tItem) => (
+                          <div
+                            key={tItem.id}
+                            className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">
+                                {pickLocale(locale, tItem.title_en, tItem.title_hi)}
+                              </p>
+                              <p className="text-xs text-slate-600 font-mono-num mt-0.5">
+                                {tItem.question_count} Qs · {tItem.total_marks} Marks ·{' '}
+                                {formatMinutes(tItem.duration_seconds, locale)} · Pass: {tItem.passing_marks} Marks
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenLeaderboard(tItem.id)}
+                                className={`text-xs font-semibold ${tone.ctaText} inline-flex items-center gap-1 cursor-pointer`}
+                              >
+                                <Trophy className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                                {locale === 'hi' ? 'रैंक सूची' : 'Ranks'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={startingTestId === tItem.id}
+                                onClick={() => handleStartTest(tItem.id)}
+                                className={`px-3.5 py-1.5 text-xs font-semibold ${tone.ctaButton} rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-xs`}
+                              >
+                                <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                                {startingTestId === tItem.id
+                                  ? 'Starting...'
+                                  : locale === 'hi'
+                                  ? 'मॉक दें'
+                                  : 'Attempt Now'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
-                </div>
-
-                {s.tests.length > 0 && (
-                  <div className="border-t border-slate-100 pt-4 divide-y divide-slate-100">
-                    {s.tests.map((tItem) => (
-                      <div
-                        key={tItem.id}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">
-                            {pickLocale(locale, tItem.title_en, tItem.title_hi)}
-                          </p>
-                          <p className="text-xs text-slate-500 font-mono-num mt-0.5">
-                            {tItem.question_count} Qs · {tItem.total_marks} Marks ·{' '}
-                            {formatMinutes(tItem.duration_seconds, locale)} · Pass: {tItem.passing_marks} Marks
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenLeaderboard(tItem.id)}
-                            className="text-xs font-semibold text-slate-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trophy className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                            {locale === 'hi' ? 'रैंक सूची' : 'Ranks'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={startingTestId === tItem.id}
-                            onClick={() => handleStartTest(tItem.id)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                            {startingTestId === tItem.id
-                              ? 'Starting...'
-                              : locale === 'hi'
-                              ? 'मॉक दें'
-                              : 'Attempt Now'}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

@@ -408,10 +408,11 @@ function seedDatabase(db: DatabaseSync): void {
 
   // Optional env-configured Super Admin bootstrap (never hardcoded)
   const envAdminPass = (process.env.ADMIN_BOOTSTRAP_PASSWORD || '').trim();
+  const envAdminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@taiyaridesk.in').trim().toLowerCase();
   if (envAdminPass.length >= 8) {
     const existingAdmin = db
       .prepare('SELECT id FROM users WHERE email = ?')
-      .get('admin@taiyaridesk.in') as { id: number } | undefined;
+      .get(envAdminEmail) as { id: number } | undefined;
     const superRole = db
       .prepare('SELECT id FROM roles WHERE slug = ?')
       .get('super_admin') as { id: number } | undefined;
@@ -421,7 +422,7 @@ function seedDatabase(db: DatabaseSync): void {
           `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
            VALUES (?, ?, ?, ?, 'en', 'active', datetime('now'))`
         )
-        .run('TaiyariDesk Super Admin', 'admin@taiyaridesk.in', '+91 80024 19000', hashPassword(envAdminPass));
+        .run('TaiyariDesk Super Admin', envAdminEmail, '+91 80024 19000', hashPassword(envAdminPass));
       db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(
         Number(res.lastInsertRowid),
         superRole.id

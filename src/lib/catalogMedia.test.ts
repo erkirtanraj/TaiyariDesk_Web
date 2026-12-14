@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CARD_PALETTE,
   CATALOG_BACKGROUND_IMAGE_URL,
   CATEGORY_IMAGE_MAP,
+  getCardPalette,
   isValidImageUrl,
+  resolveCardTone,
   resolveCatalogImage,
   resolveCategoryAccent,
 } from './catalogMedia';
@@ -41,4 +44,17 @@ test('catalog background and RGB category accents return valid assets and tones'
   assert.equal(resolveCategoryAccent('ssc'), 'blue');
   assert.equal(resolveCategoryAccent('railway'), 'green');
   assert.equal(resolveCategoryAccent('teaching'), 'red');
+});
+
+test('getCardPalette and resolveCardTone map known slugs and cycle RGB tones cleanly', () => {
+  assert.equal(resolveCardTone('ssc-cgl', 2), 'blue');
+  assert.equal(resolveCardTone('rrb-ntpc', 0), 'green');
+  assert.equal(resolveCardTone('ctet-paper-1', 0), 'red');
+  assert.equal(resolveCardTone('general-plan', 0), 'blue');
+  assert.equal(resolveCardTone('general-plan', 1), 'green');
+  assert.equal(resolveCardTone('general-plan', 2), 'red');
+
+  assert.equal(getCardPalette('railway').topBar, CARD_PALETTE.green.topBar);
+  assert.equal(getCardPalette('teaching').footerBg, CARD_PALETTE.red.footerBg);
+  assert.equal(getCardPalette(undefined, 0).ctaButton, CARD_PALETTE.blue.ctaButton);
 });

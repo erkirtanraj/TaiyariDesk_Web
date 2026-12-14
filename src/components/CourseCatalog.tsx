@@ -20,7 +20,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, getAuthToken } from '../lib/api';
-import { resolveCatalogImage } from '../lib/catalogMedia';
+import {
+  CARD_PALETTE,
+  getCardPalette,
+  resolveCatalogImage,
+  resolveCategoryAccent,
+} from '../lib/catalogMedia';
 import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
@@ -162,20 +167,23 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
         >
           {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
         </button>
-        {categories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setSelectedCat(cat.slug)}
-            className={`px-3.5 py-2 text-sm font-medium rounded-lg border transition-colors cursor-pointer ${
-              selectedCat === cat.slug
-                ? 'bg-blue-700 text-white border-blue-700'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {pickLocale(locale, cat.name_en, cat.name_hi)}
-          </button>
-        ))}
+        {categories.map((cat) => {
+          const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCat(cat.slug)}
+              className={`px-3.5 py-2 text-sm font-semibold rounded-lg border transition-colors cursor-pointer ${
+                selectedCat === cat.slug
+                  ? tabTone.activeTab
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {pickLocale(locale, cat.name_en, cat.name_hi)}
+            </button>
+          );
+        })}
       </div>
 
       {/* Search & Facet Controls */}
@@ -256,7 +264,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {courses.map((course) => {
+          {courses.map((course, idx) => {
             const isFree = course.course_type === 'free';
             const hasDiscount =
               !isFree && course.discount_price_inr > 0 && course.discount_price_inr < course.price_inr;
@@ -267,13 +275,15 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
               slug: course.slug,
             });
             const imgKey = `course-${course.id}-${imgUrl}`;
+            const tone = getCardPalette(course.category_slug || course.slug, idx);
 
             return (
               <article
                 key={course.id}
-                className="bg-white/95 border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md hover:border-blue-300 transition-all"
+                className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
               >
                 <div>
+                  <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
                   {/* Course Cover Image with Measured Contrast Scrim */}
                   <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
                     {!brokenImages[imgKey] ? (
@@ -298,7 +308,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                     />
                     <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2 text-white">
                       <div className="drop-shadow-xs">
-                        <p className="text-[11px] font-semibold tracking-wide text-amber-200 no-justify">
+                        <p className={`text-[11px] font-semibold tracking-wide ${tone.eyebrow} no-justify`}>
                           {pickLocale(locale, course.category_name_en, course.category_name_hi)}
                           <span aria-hidden="true" className="mx-1.5 text-white/70">·</span>
                           <span className="text-white/95">{course.level}</span>
@@ -318,51 +328,51 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
 
                   {/* All Current Available Course Details */}
                   <div className="p-5 space-y-4">
-                    <p className="text-sm text-slate-600 leading-relaxed">
+                    <p className="text-sm text-slate-700 leading-relaxed">
                       {pickLocale(locale, course.short_description_en, course.short_description_hi)}
                     </p>
 
-                    <dl className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-700">
-                        <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                    <dl className={`pt-3 border-t ${tone.divider} grid grid-cols-2 gap-x-3 gap-y-2 text-xs`}>
+                      <div className="flex items-center gap-1.5 text-slate-800">
+                        <BookOpen className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                         <dd className="font-mono-num truncate">
                           {course.lesson_count || 0}{' '}
                           {locale === 'hi' ? 'पाठ' : (course.lesson_count || 0) === 1 ? 'Lesson' : 'Lessons'}
                         </dd>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-700">
+                      <div className="flex items-center gap-1.5 text-slate-800">
                         <FileText className="w-3.5 h-3.5 text-red-600 shrink-0" aria-hidden="true" />
                         <dd className="font-mono-num truncate">
                           {course.material_count || 0} {(course.material_count || 0) === 1 ? 'PDF' : 'PDFs'}
                         </dd>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-700">
-                        <Video className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5 text-slate-800">
+                        <Video className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                         <dd className="font-mono-num truncate">
                           {course.live_class_count || 0} {locale === 'hi' ? 'लाइव सत्र' : 'Live Classes'}
                         </dd>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-700">
-                        <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5 text-slate-800">
+                        <Clock className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                         <dd className="font-mono-num truncate">{course.duration_label}</dd>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-600">
-                        <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <Globe className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                         <dd className="truncate uppercase">{course.language}</dd>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-600">
-                        <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <Users className={`w-3.5 h-3.5 ${tone.bodyIcon} shrink-0`} aria-hidden="true" />
                         <dd className="font-mono-num truncate">
                           {course.enrolled_count || 0} {locale === 'hi' ? 'छात्र' : 'Learners'}
                         </dd>
                       </div>
                     </dl>
 
-                    <p className="text-xs text-slate-600 flex items-center gap-1.5 pt-2 border-t border-slate-100 no-justify">
-                      <GraduationCap className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                    <p className={`text-xs ${tone.bodyLabel} font-medium flex items-center gap-1.5 pt-2.5 border-t ${tone.divider} no-justify`}>
+                      <GraduationCap className={`w-3.5 h-3.5 ${tone.bodyIcon} shrink-0`} aria-hidden="true" />
                       <span>
                         {locale === 'hi' ? 'शिक्षक:' : 'Faculty:'}{' '}
-                        <span className="font-semibold text-slate-800">
+                        <span className="font-semibold text-slate-900">
                           {pickLocale(locale, course.instructor_name_en, course.instructor_name_hi)}
                         </span>
                       </span>
@@ -370,10 +380,10 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                   </div>
                 </div>
 
-                <div className="px-5 py-4 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between gap-4">
+                <div className={`px-5 py-4 ${tone.footerBg} border-t flex items-center justify-between gap-4`}>
                   <div>
                     {isFree ? (
-                      <span className="font-display text-lg font-bold text-emerald-700">
+                      <span className="font-display text-lg font-bold text-emerald-800">
                         {locale === 'hi' ? 'निःशुल्क (FREE)' : 'Free'}
                       </span>
                     ) : (
@@ -382,15 +392,15 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                           ₹{hasDiscount ? course.discount_price_inr : course.price_inr}
                         </span>
                         {hasDiscount && (
-                          <span className="text-xs text-slate-400 line-through">₹{course.price_inr}</span>
+                          <span className="text-xs text-slate-500 line-through">₹{course.price_inr}</span>
                         )}
-                        <span className="text-xs uppercase text-slate-500">
+                        <span className="text-xs uppercase text-slate-600">
                           {course.course_type === 'subscription' ? '/ plan' : ''}
                         </span>
                       </div>
                     )}
                     {enrolled && (
-                      <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1 mt-0.5 no-justify">
+                      <p className="text-xs font-semibold text-emerald-800 flex items-center gap-1 mt-0.5 no-justify">
                         <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         {locale === 'hi' ? 'नामांकित' : 'Enrolled'}
                       </p>
@@ -406,7 +416,7 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
                           : { type: 'course-detail', slug: course.slug }
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold ${tone.ctaButton} rounded-lg cursor-pointer whitespace-nowrap shrink-0 shadow-xs`}
                   >
                     {enrolled
                       ? locale === 'hi'
@@ -630,7 +640,9 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
           </div>
 
           {/* Learning Outcomes & Prerequisites */}
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <section className={`${CARD_PALETTE.green.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+            <div className={`h-1 w-full ${CARD_PALETTE.green.topBar}`} aria-hidden="true" />
+            <div className="p-6 space-y-5">
             <h2 className="font-display text-lg font-bold text-slate-900">
               {locale === 'hi' ? 'इस कोर्स में आप क्या सीखेंगे' : 'What Students Will Learn'}
             </h2>
@@ -643,21 +655,24 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
               ))}
             </ul>
             {course.prerequisites.length > 0 && (
-              <div className="pt-4 border-t border-slate-100">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              <div className={`pt-4 border-t ${CARD_PALETTE.green.divider}`}>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-900/75 mb-2">
                   {locale === 'hi' ? 'आवश्यक योग्यता / पूर्व-अपेक्षाएं' : 'Prerequisites'}
                 </h3>
-                <ul className="list-disc pl-5 text-sm text-slate-600 space-y-1">
+                <ul className="list-disc pl-5 text-sm text-slate-700 space-y-1">
                   {course.prerequisites.map((p, i) => (
                     <li key={i}>{p}</li>
                   ))}
                 </ul>
               </div>
             )}
+            </div>
           </section>
 
           {/* 5-Level Curriculum Accordion */}
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+          <section className={`${CARD_PALETTE.blue.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+            <div className={`h-1 w-full ${CARD_PALETTE.blue.topBar}`} aria-hidden="true" />
+            <div className="p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-slate-900">
                 {locale === 'hi'
@@ -762,20 +777,23 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
                 );
               })}
             </div>
+            </div>
           </section>
 
           {/* Study Materials & Live Classes Summary */}
           {(materials.length > 0 || liveClasses.length > 0) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <section className={`${CARD_PALETTE.red.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                <div className={`h-1 w-full ${CARD_PALETTE.red.topBar}`} aria-hidden="true" />
+                <div className="p-5 space-y-3">
                 <h3 className="font-display text-base font-bold text-slate-900">
                   {locale === 'hi' ? 'सुरक्षित अध्ययन सामग्री (PDF)' : 'Protected Study Materials'}
                 </h3>
                 {materials.map((m) => (
-                  <div key={m.id} className="flex items-center justify-between gap-2 text-sm border-t border-slate-100 pt-2.5">
+                  <div key={m.id} className={`flex items-center justify-between gap-2 text-sm border-t ${CARD_PALETTE.red.divider} pt-2.5`}>
                     <div className="min-w-0">
                       <p className="font-medium text-slate-800 truncate">{pickLocale(locale, m.title_en, m.title_hi)}</p>
-                      <p className="text-xs text-slate-500 font-mono">
+                      <p className="text-xs text-slate-600 font-mono">
                         {m.access_type.toUpperCase()} · {Math.max(1, Math.round(m.file_size_bytes / 1024))} KB
                       </p>
                     </div>
@@ -789,7 +807,7 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
                             setMsg({ type: 'err', text: e instanceof Error ? e.message : 'Download blocked.' });
                           }
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 cursor-pointer shrink-0"
                       >
                         <Download className="w-3.5 h-3.5" /> PDF
                       </button>
@@ -798,34 +816,40 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
                     )}
                   </div>
                 ))}
+                </div>
               </section>
 
-              <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <section className={`${CARD_PALETTE.green.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
+                <div className={`h-1 w-full ${CARD_PALETTE.green.topBar}`} aria-hidden="true" />
+                <div className="p-5 space-y-3">
                 <h3 className="font-display text-base font-bold text-slate-900">
                   {locale === 'hi' ? 'आगामी लाइव कक्षाएं' : 'Scheduled Live Classes'}
                 </h3>
                 {liveClasses.length === 0 ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     {locale === 'hi' ? 'कोई लाइव सत्र निर्धारित नहीं है।' : 'No live sessions scheduled yet.'}
                   </p>
                 ) : (
                   liveClasses.map((lc) => (
-                    <div key={lc.id} className="border-t border-slate-100 pt-2.5 text-sm space-y-1">
+                    <div key={lc.id} className={`border-t ${CARD_PALETTE.green.divider} pt-2.5 text-sm space-y-1`}>
                       <p className="font-medium text-slate-900">{pickLocale(locale, lc.title_en, lc.title_hi)}</p>
-                      <p className="text-xs text-slate-500 font-mono flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" />
+                      <p className="text-xs text-emerald-900/80 font-mono flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-emerald-700" />
                         {lc.scheduled_date} · {lc.start_time}–{lc.end_time}
                       </p>
                     </div>
                   ))
                 )}
+                </div>
               </section>
             </div>
           )}
         </div>
 
         {/* Sticky Enrollment Card */}
-        <aside className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 lg:sticky lg:top-24">
+        <aside className={`${CARD_PALETTE.blue.cardSurface} border rounded-2xl overflow-hidden shadow-sm lg:sticky lg:top-24`}>
+          <div className="rgb-accent-bar" aria-hidden="true" />
+          <div className="p-6 space-y-5">
           <div className="space-y-1">
             {isFree ? (
               <p className="font-display text-3xl font-bold text-emerald-700">
@@ -932,6 +956,7 @@ export function CourseDetailView({ slug, locale, user, onNavigate }: CourseDetai
                 <span>{f}</span>
               </div>
             ))}
+          </div>
           </div>
         </aside>
       </div>

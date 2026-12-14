@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { GraduationCap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
+import { useGlobalFastForwardNumbers } from './components/AnimatedNumber';
 import { AuthViews } from './components/AuthViews';
 import { CbtExamRunner } from './components/CbtExamRunner';
 import { CertificateVerifyView, CourseCatalog, CourseDetailView } from './components/CourseCatalog';
@@ -40,6 +42,18 @@ export default function App() {
   const [referralCodeParam, setReferralCodeParam] = useState<string>('');
   const [previewSettings, setPreviewSettings] = useState<Record<string, string> | null>(null);
   const [loadError, setLoadError] = useState('');
+  const [pageLoadingBarActive, setPageLoadingBarActive] = useState(true);
+  const pageStageRef = useRef<HTMLDivElement | null>(null);
+
+  const pageTransitionKey = useMemo(() => JSON.stringify(view), [view]);
+
+  useEffect(() => {
+    setPageLoadingBarActive(true);
+    const timer = window.setTimeout(() => setPageLoadingBarActive(false), 520);
+    return () => window.clearTimeout(timer);
+  }, [pageTransitionKey]);
+
+  useGlobalFastForwardNumbers(pageStageRef, `${pageTransitionKey}:${locale}`, view.type !== 'cbt' && Boolean(bootstrap));
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -170,8 +184,25 @@ export default function App() {
 
   if (!bootstrap) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <p className="text-sm font-medium text-slate-500">Loading TaiyariDesk...</p>
+      <div className="min-h-screen academic-bg-section flex flex-col items-center justify-center p-6">
+        <div className="page-loading-bar" aria-hidden="true" />
+        <div className="bg-white/95 border border-blue-200/80 rounded-2xl px-8 py-7 shadow-md flex flex-col items-center gap-4 page-enter-animate">
+          <div className="relative flex items-center justify-center">
+            <span className="page-loader-ring" aria-hidden="true" />
+            <span className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-700 via-blue-600 to-emerald-600 text-white flex items-center justify-center shadow-sm">
+              <GraduationCap className="w-6 h-6" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="text-center space-y-1">
+            <p className="font-display text-lg font-bold text-slate-900 no-justify">TaiyariDesk</p>
+            <p className="text-xs font-medium text-slate-500 no-justify">
+              {locale === 'hi' ? 'पोर्टल लोड हो रहा है...' : 'Loading TaiyariDesk...'}
+            </p>
+          </div>
+          <div className="w-44 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+            <div className="page-loader-shimmer h-full w-full" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -186,23 +217,25 @@ export default function App() {
       className="min-h-screen flex flex-col text-slate-900"
       style={{ backgroundColor: 'var(--surface-canvas)' }}
     >
+      {pageLoadingBarActive && <div key={`bar-${pageTransitionKey}`} className="page-loading-bar" aria-hidden="true" />}
+
       {!isDistractionFreeCbt && (
         <Navbar
           brandName={brandName}
           themeSettings={effectiveTheme}
           locale={locale}
+          onChangeLocale={setLocale}
           user={user}
           currentView={view}
           onNavigate={handleNavigate}
         />
       )}
 
-      <div className="flex-1">
+      <div ref={pageStageRef} key={pageTransitionKey} className="flex-1 page-enter-animate">
         {view.type === 'home' && (
           <PublicPortal
             bootstrap={bootstrap}
             locale={locale}
-            onChangeLocale={setLocale}
             onNavigate={handleNavigate}
           />
         )}

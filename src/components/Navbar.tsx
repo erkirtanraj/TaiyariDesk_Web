@@ -1,4 +1,4 @@
-import { Menu, X } from 'lucide-react';
+import { Globe, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import { pickLocale, t } from '../lib/i18n';
 import { sanitizeNavItems, type NavBarItemConfig, type NavTargetKey } from '../lib/navConfig';
@@ -21,7 +21,7 @@ export type AppView =
   | { type: 'result'; attemptId: number }
   | { type: 'page'; slug: string }
   | { type: 'contact' }
-  | { type: 'auth'; mode?: 'login' | 'register' | 'setup-admin' | 'forgot' }
+  | { type: 'auth'; mode?: 'login' | 'register' | 'forgot' }
   | { type: 'student' }
   | { type: 'instructor' }
   | { type: 'admin' };
@@ -30,6 +30,7 @@ interface NavbarProps {
   brandName: string;
   themeSettings?: SiteThemeSettings;
   locale: Locale;
+  onChangeLocale: (next: Locale) => void;
   user: AuthUser | null;
   currentView: AppView;
   onNavigate: (view: AppView) => void;
@@ -85,6 +86,7 @@ export function Navbar({
   brandName,
   themeSettings = DEFAULT_SITE_SETTINGS,
   locale,
+  onChangeLocale,
   user,
   currentView,
   onNavigate,
@@ -222,12 +224,56 @@ export function Navbar({
           ))}
         </nav>
 
-        {/* Zone 3: Primary CTA Button + Mobile Drawer Toggle */}
+        {/* Zone 3: Header Language Switcher + Primary CTA Button + Mobile Drawer Toggle */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Desktop / Tablet Bilingual Toggle inside Header */}
+          <div
+            role="group"
+            aria-label="Language switcher"
+            className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-white/12 border border-white/20 backdrop-blur-xs shrink-0"
+          >
+            <Globe className="w-3.5 h-3.5 text-white/85 ml-2 mr-1 shrink-0" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => onChangeLocale('en')}
+              aria-pressed={locale === 'en'}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                locale === 'en'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-white/90 hover:text-white hover:bg-white/12'
+              }`}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLocale('hi')}
+              aria-pressed={locale === 'hi'}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                locale === 'hi'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-white/90 hover:text-white hover:bg-white/12'
+              }`}
+            >
+              हिन्दी
+            </button>
+          </div>
+
+          {/* Compact Mobile Language Toggle Button in Header */}
+          <button
+            type="button"
+            onClick={() => onChangeLocale(locale === 'en' ? 'hi' : 'en')}
+            aria-label={locale === 'en' ? 'Switch language to Hindi' : 'Switch language to English'}
+            className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white/14 border border-white/25 text-white hover:bg-white/22 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{locale === 'en' ? 'हिन्दी' : 'EN'}</span>
+          </button>
+
           <button
             type="button"
             onClick={primaryAction}
-            className="site-header-cta px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+            className="site-header-cta px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             {!user
               ? t(locale, 'signIn')
@@ -270,6 +316,34 @@ export function Navbar({
               <span>{item.label}</span>
             </button>
           ))}
+          <div className="pt-2 mt-2 border-t border-white/15 flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-medium text-white/80 inline-flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              {locale === 'hi' ? 'भाषा चुनें' : 'Language'}
+            </span>
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-white/12 border border-white/20">
+              <button
+                type="button"
+                onClick={() => onChangeLocale('en')}
+                aria-pressed={locale === 'en'}
+                className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                  locale === 'en' ? 'bg-white text-slate-900' : 'text-white/90'
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeLocale('hi')}
+                aria-pressed={locale === 'hi'}
+                className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                  locale === 'hi' ? 'bg-white text-slate-900' : 'text-white/90'
+                }`}
+              >
+                हिन्दी
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </header>
