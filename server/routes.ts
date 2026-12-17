@@ -828,7 +828,44 @@ export function createApiRouter() {
     const instructors = db
       .prepare('SELECT * FROM instructors WHERE is_featured = 1 ORDER BY sort_order ASC')
       .all();
-    const testimonials = db.prepare('SELECT * FROM testimonials WHERE is_active = 1 ORDER BY id ASC').all();
+    const rawTestimonials = db
+      .prepare('SELECT * FROM testimonials WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
+      .all() as Array<Record<string, unknown>>;
+
+    let courseLookup = new Map<string, { title_en: string; title_hi: string; thumbnail_url: string }>();
+    try {
+      const hasCoursesTable = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'")
+        .get();
+      if (hasCoursesTable) {
+        const courseRows = db
+          .prepare("SELECT slug, title_en, title_hi, thumbnail_url FROM courses WHERE status = 'published'")
+          .all() as Array<{ slug: string; title_en: string; title_hi: string; thumbnail_url: string }>;
+        courseLookup = new Map(courseRows.map((c) => [c.slug, c]));
+      }
+    } catch {
+      courseLookup = new Map();
+    }
+
+    const testimonials = rawTestimonials.map((row) => {
+      const slug = typeof row.course_slug === 'string' ? row.course_slug.trim() : '';
+      const matched = slug ? courseLookup.get(slug) : undefined;
+      return {
+        ...row,
+        course_title_en:
+          (typeof row.course_title_en === 'string' && row.course_title_en.trim()) ||
+          matched?.title_en ||
+          '',
+        course_title_hi:
+          (typeof row.course_title_hi === 'string' && row.course_title_hi.trim()) ||
+          matched?.title_hi ||
+          '',
+        course_image_url:
+          (typeof row.course_image_url === 'string' && row.course_image_url.trim()) ||
+          matched?.thumbnail_url ||
+          '',
+      };
+    });
     const faqs = db.prepare('SELECT * FROM faqs WHERE is_active = 1 ORDER BY sort_order ASC').all();
     const catalogPreviews = db
       .prepare('SELECT * FROM catalog_previews WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
@@ -1836,6 +1873,245 @@ export function createApiRouter() {
       entityType: 'page',
       entityId: id,
       details: String(existing.slug),
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  // Student Success Stories (Testimonials with Student Photo, Exam Score, State Rank & Specific Course Link)
+  router.get('/admin/testimonials', requirePermission(['cms.view', 'cms.manage']), (_req, res) => {
+    const db = getDb();
+    const items = db
+      .prepare('SELECT * FROM testimonials ORDER BY sort_order ASC, id ASC')
+      .all();
+    let courses: Array<{ slug: string; title_en: string; title_hi: string; thumbnail_url: string }> = [];
+    try {
+      const hasCoursesTable = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'")
+        .get();
+      if (hasCoursesTable) {
+        courses = db
+          .prepare("SELECT slug, title_en, title_hi, thumbnail_url FROM courses WHERE status = 'published' ORDER BY id ASC")
+          .all() as typeof courses;
+      }
+    } catch {
+      courses = [];
+    }
+    return res.json({ items, courses });
+  });
+
+  router.post('/admin/testimonials', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const db = getDb();
+    const studentName = String(req.body?.student_name || '').trim();
+    const examCleared = String(req.body?.exam_cleared || '').trim();
+    const quoteEn = String(req.body?.quote_en || '').trim();
+    if (!studentName || !examCleared || !quoteEn) {
+      return res.status(400).json({ error: 'Student name, exam cleared, and English quote are required.' });
+    }
+
+    const rankOrResult = String(req.body?.rank_or_result || '').trim();
+    const examScore = String(req.body?.exam_score || '').trim();
+    const stateRanking = String(req.body?.state_ranking || '').trim();
+    const location = String(req.body?.location || '').trim();
+    const photoUrl = sanitizeUrl(String(req.body?.photo_url || ''));
+    const quoteHi = String(req.body?.quote_hi || quoteEn).trim();
+    const batchYear = String(req.body?.batch_year || '2026').trim().slice(0, 16) || '2026';
+    const rawOrder = Number(req.body?.sort_order ?? 0);
+    const sortOrder = Number.isFinite(rawOrder) ? Math.max(0, Math.min(999, Math.trunc(rawOrder))) : 0;
+    const isActive = req.body?.is_active === false || req.body?.is_active === 0 ? 0 : 1;
+
+    const rawCourseSlug = String(req.body?.course_slug || '').trim();
+    const courseSlug = rawCourseSlug ? sanitizeSlug(rawCourseSlug) : '';
+    let courseTitleEn = String(req.body?.course_title_en || '').trim();
+    let courseTitleHi = String(req.body?.course_title_hi || '').trim();
+    let courseImageUrl = sanitizeUrl(String(req.body?.course_image_url || ''));
+
+    if (courseSlug) {
+      try {
+        const hasCoursesTable = db
+          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'")
+          .get();
+        if (hasCoursesTable) {
+          const courseRow = db
+            .prepare('SELECT title_en, title_hi, thumbnail_url FROM courses WHERE slug = ?')
+            .get(courseSlug) as
+            | { title_en: string; title_hi: string; thumbnail_url: string }
+            | undefined;
+          if (courseRow) {
+            if (!courseTitleEn) courseTitleEn = courseRow.title_en;
+            if (!courseTitleHi) courseTitleHi = courseRow.title_hi;
+            if (!courseImageUrl) courseImageUrl = sanitizeUrl(courseRow.thumbnail_url || '');
+          }
+        }
+      } catch {
+        // ignore if courses table absent
+      }
+    }
+
+    const ins = db
+      .prepare(
+        `INSERT INTO testimonials (
+           student_name, exam_cleared, rank_or_result, exam_score, state_ranking,
+           location, photo_url, course_slug, course_title_en, course_title_hi,
+           course_image_url, batch_year, quote_en, quote_hi, sort_order, is_active
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        studentName.slice(0, 120),
+        examCleared.slice(0, 120),
+        rankOrResult.slice(0, 160),
+        examScore.slice(0, 120),
+        stateRanking.slice(0, 160),
+        location.slice(0, 120),
+        photoUrl,
+        courseSlug,
+        courseTitleEn.slice(0, 180),
+        courseTitleHi.slice(0, 180),
+        courseImageUrl,
+        batchYear,
+        quoteEn.slice(0, 1200),
+        quoteHi.slice(0, 1200),
+        sortOrder,
+        isActive
+      );
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.testimonial_created',
+      entityType: 'testimonial',
+      entityId: Number(ins.lastInsertRowid),
+      details: `${studentName} (${examCleared})`,
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+  });
+
+  router.put('/admin/testimonials/:id', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM testimonials WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Student story not found.' });
+
+    const studentName = String(req.body?.student_name ?? existing.student_name ?? '').trim();
+    const examCleared = String(req.body?.exam_cleared ?? existing.exam_cleared ?? '').trim();
+    const quoteEn = String(req.body?.quote_en ?? existing.quote_en ?? '').trim();
+    if (!studentName || !examCleared || !quoteEn) {
+      return res.status(400).json({ error: 'Student name, exam cleared, and English quote are required.' });
+    }
+
+    const rankOrResult = String(req.body?.rank_or_result ?? existing.rank_or_result ?? '').trim();
+    const examScore = String(req.body?.exam_score ?? existing.exam_score ?? '').trim();
+    const stateRanking = String(req.body?.state_ranking ?? existing.state_ranking ?? '').trim();
+    const location = String(req.body?.location ?? existing.location ?? '').trim();
+    const photoUrl =
+      req.body?.photo_url !== undefined
+        ? sanitizeUrl(String(req.body.photo_url || ''))
+        : String(existing.photo_url || '');
+    const quoteHi = String(req.body?.quote_hi ?? existing.quote_hi ?? quoteEn).trim();
+    const batchYear =
+      String(req.body?.batch_year ?? existing.batch_year ?? '2026').trim().slice(0, 16) || '2026';
+    const rawOrder = Number(req.body?.sort_order ?? existing.sort_order ?? 0);
+    const sortOrder = Number.isFinite(rawOrder) ? Math.max(0, Math.min(999, Math.trunc(rawOrder))) : 0;
+    const isActive =
+      req.body?.is_active !== undefined
+        ? req.body.is_active
+          ? 1
+          : 0
+        : Number(existing.is_active ?? 1);
+
+    const courseSlug =
+      req.body?.course_slug !== undefined
+        ? req.body.course_slug
+          ? sanitizeSlug(String(req.body.course_slug))
+          : ''
+        : String(existing.course_slug || '');
+
+    let courseTitleEn = String(req.body?.course_title_en ?? existing.course_title_en ?? '').trim();
+    let courseTitleHi = String(req.body?.course_title_hi ?? existing.course_title_hi ?? '').trim();
+    let courseImageUrl =
+      req.body?.course_image_url !== undefined
+        ? sanitizeUrl(String(req.body.course_image_url || ''))
+        : String(existing.course_image_url || '');
+
+    if (courseSlug && req.body?.course_slug !== undefined) {
+      try {
+        const hasCoursesTable = db
+          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='courses'")
+          .get();
+        if (hasCoursesTable) {
+          const courseRow = db
+            .prepare('SELECT title_en, title_hi, thumbnail_url FROM courses WHERE slug = ?')
+            .get(courseSlug) as
+            | { title_en: string; title_hi: string; thumbnail_url: string }
+            | undefined;
+          if (courseRow) {
+            if (!req.body?.course_title_en) courseTitleEn = courseRow.title_en;
+            if (!req.body?.course_title_hi) courseTitleHi = courseRow.title_hi;
+            if (!req.body?.course_image_url) courseImageUrl = sanitizeUrl(courseRow.thumbnail_url || '');
+          }
+        }
+      } catch {
+        // ignore if courses table absent
+      }
+    }
+
+    db.prepare(
+      `UPDATE testimonials
+       SET student_name = ?, exam_cleared = ?, rank_or_result = ?, exam_score = ?, state_ranking = ?,
+           location = ?, photo_url = ?, course_slug = ?, course_title_en = ?, course_title_hi = ?,
+           course_image_url = ?, batch_year = ?, quote_en = ?, quote_hi = ?, sort_order = ?, is_active = ?
+       WHERE id = ?`
+    ).run(
+      studentName.slice(0, 120),
+      examCleared.slice(0, 120),
+      rankOrResult.slice(0, 160),
+      examScore.slice(0, 120),
+      stateRanking.slice(0, 160),
+      location.slice(0, 120),
+      photoUrl,
+      courseSlug,
+      courseTitleEn.slice(0, 180),
+      courseTitleHi.slice(0, 180),
+      courseImageUrl,
+      batchYear,
+      quoteEn.slice(0, 1200),
+      quoteHi.slice(0, 1200),
+      sortOrder,
+      isActive,
+      id
+    );
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.testimonial_updated',
+      entityType: 'testimonial',
+      entityId: id,
+      details: `${studentName} (${examCleared})`,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.delete('/admin/testimonials/:id', requirePermission('cms.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT id, student_name FROM testimonials WHERE id = ?').get(id) as
+      | { id: number; student_name: string }
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Student story not found.' });
+
+    db.prepare('DELETE FROM testimonials WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'cms.testimonial_deleted',
+      entityType: 'testimonial',
+      entityId: id,
+      details: existing.student_name,
       ipAddress: getClientIp(req),
     });
     return res.json({ ok: true });

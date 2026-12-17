@@ -1,5 +1,6 @@
 import {
   Activity,
+  Award,
   BookOpen,
   ClipboardList,
   CreditCard,
@@ -30,6 +31,7 @@ import type {
   HomepageSection,
   Locale,
   SubjectItem,
+  TestimonialItem,
   TopicItem,
 } from '../types';
 import { AdminFinanceModules } from './AdminFinanceModules';
@@ -162,6 +164,21 @@ export function AdminDashboard({
   const [newPageTitleEn, setNewPageTitleEn] = useState('');
   const [newPageTitleHi, setNewPageTitleHi] = useState('');
   const [newPageBodyEn, setNewPageBodyEn] = useState('');
+  const [testimonialsList, setTestimonialsList] = useState<TestimonialItem[]>([]);
+  const [testimonialCourses, setTestimonialCourses] = useState<
+    Array<{ slug: string; title_en: string; title_hi: string; thumbnail_url: string }>
+  >([]);
+  const [storyName, setStoryName] = useState('');
+  const [storyExam, setStoryExam] = useState('');
+  const [storyResult, setStoryResult] = useState('');
+  const [storyScore, setStoryScore] = useState('');
+  const [storyStateRank, setStoryStateRank] = useState('');
+  const [storyLocation, setStoryLocation] = useState('');
+  const [storyPhotoUrl, setStoryPhotoUrl] = useState('');
+  const [storyCourseSlug, setStoryCourseSlug] = useState('');
+  const [storyCourseImgUrl, setStoryCourseImgUrl] = useState('');
+  const [storyQuoteEn, setStoryQuoteEn] = useState('');
+  const [storyQuoteHi, setStoryQuoteHi] = useState('');
 
   // Settings state
   const [settingsForm, setSettingsForm] = useState<Record<string, string>>({});
@@ -210,9 +227,17 @@ export function AdminDashboard({
   }, [examCatId, subjExamId, topicSubjId]);
 
   const loadCms = useCallback(async () => {
-    const res = await apiRequest<{ sections: HomepageSection[]; pages: CmsPage[] }>('/api/admin/cms');
-    setCmsSections(res.sections);
-    setCmsPages(res.pages);
+    const [cmsRes, storyRes] = await Promise.all([
+      apiRequest<{ sections: HomepageSection[]; pages: CmsPage[] }>('/api/admin/cms'),
+      apiRequest<{
+        items: TestimonialItem[];
+        courses: Array<{ slug: string; title_en: string; title_hi: string; thumbnail_url: string }>;
+      }>('/api/admin/testimonials'),
+    ]);
+    setCmsSections(cmsRes.sections);
+    setCmsPages(cmsRes.pages);
+    setTestimonialsList(storyRes.items);
+    setTestimonialCourses(storyRes.courses);
   }, []);
 
   const loadSettings = useCallback(async () => {
@@ -441,6 +466,70 @@ export function AdminDashboard({
       onSettingsUpdated();
     } catch (err) {
       flash('err', err instanceof Error ? err.message : 'Failed to publish page.');
+    }
+  };
+
+  const handleCreateStory = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiRequest('/api/admin/testimonials', {
+        method: 'POST',
+        body: {
+          student_name: storyName,
+          exam_cleared: storyExam,
+          rank_or_result: storyResult,
+          exam_score: storyScore,
+          state_ranking: storyStateRank,
+          location: storyLocation,
+          photo_url: storyPhotoUrl,
+          course_slug: storyCourseSlug,
+          course_image_url: storyCourseImgUrl,
+          quote_en: storyQuoteEn,
+          quote_hi: storyQuoteHi || storyQuoteEn,
+          sort_order: testimonialsList.length + 1,
+        },
+      });
+      setStoryName('');
+      setStoryExam('');
+      setStoryResult('');
+      setStoryScore('');
+      setStoryStateRank('');
+      setStoryLocation('');
+      setStoryPhotoUrl('');
+      setStoryCourseSlug('');
+      setStoryCourseImgUrl('');
+      setStoryQuoteEn('');
+      setStoryQuoteHi('');
+      flash('ok', 'Student success story added to homepage slider.');
+      await loadCms();
+      onSettingsUpdated();
+    } catch (err) {
+      flash('err', err instanceof Error ? err.message : 'Failed to add student story.');
+    }
+  };
+
+  const handleToggleStory = async (item: TestimonialItem) => {
+    try {
+      await apiRequest(`/api/admin/testimonials/${item.id}`, {
+        method: 'PUT',
+        body: { is_active: item.is_active === 0 ? 1 : 0 },
+      });
+      flash('ok', `Updated visibility for ${item.student_name}.`);
+      await loadCms();
+      onSettingsUpdated();
+    } catch (err) {
+      flash('err', err instanceof Error ? err.message : 'Failed to update story.');
+    }
+  };
+
+  const handleDeleteStory = async (item: TestimonialItem) => {
+    try {
+      await apiRequest(`/api/admin/testimonials/${item.id}`, { method: 'DELETE' });
+      flash('ok', `Removed story for ${item.student_name}.`);
+      await loadCms();
+      onSettingsUpdated();
+    } catch (err) {
+      flash('err', err instanceof Error ? err.message : 'Failed to delete story.');
     }
   };
 
@@ -1368,6 +1457,177 @@ export function AdminDashboard({
                       <span className="text-xs font-semibold text-emerald-700">
                         {p.is_published ? 'Published' : 'Draft'}
                       </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+                      <Award className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                      <span>Student Success Stories (Homepage Slider)</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Manage student photos, verified exam scores, state rankings, and linked course cards.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono-num text-slate-600">
+                    {testimonialsList.filter((i) => i.is_active !== 0).length} Active Stories
+                  </span>
+                </div>
+
+                {can('cms.manage') && (
+                  <form onSubmit={handleCreateStory} className="space-y-3 border-b border-slate-100 pb-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <input
+                        required
+                        aria-label="Student name"
+                        placeholder="Student Name (e.g. Rohit Verma)"
+                        value={storyName}
+                        onChange={(e) => setStoryName(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        required
+                        aria-label="Exam cleared"
+                        placeholder="Exam Cleared (e.g. SSC CGL)"
+                        value={storyExam}
+                        onChange={(e) => setStoryExam(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="Post or final result"
+                        placeholder="Result (e.g. Selected — ASO)"
+                        value={storyResult}
+                        onChange={(e) => setStoryResult(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="Verified exam score"
+                        placeholder="Exam Score (e.g. 184.5 / 200 Marks)"
+                        value={storyScore}
+                        onChange={(e) => setStoryScore(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="State ranking"
+                        placeholder="State Ranking (e.g. Jharkhand Rank #02)"
+                        value={storyStateRank}
+                        onChange={(e) => setStoryStateRank(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="Student city and state"
+                        placeholder="Location (e.g. Bokaro, Jharkhand)"
+                        value={storyLocation}
+                        onChange={(e) => setStoryLocation(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="Student portrait photo URL"
+                        placeholder="Student Photo URL (/src/assets/... or https://)"
+                        value={storyPhotoUrl}
+                        onChange={(e) => setStoryPhotoUrl(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <select
+                        aria-label="Linked specific course"
+                        value={storyCourseSlug}
+                        onChange={(e) => {
+                          const slug = e.target.value;
+                          setStoryCourseSlug(slug);
+                          const matched = testimonialCourses.find((c) => c.slug === slug);
+                          if (matched?.thumbnail_url && !storyCourseImgUrl) {
+                            setStoryCourseImgUrl(matched.thumbnail_url);
+                          }
+                        }}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="">-- Optional Linked Course --</option>
+                        {testimonialCourses.map((c) => (
+                          <option key={c.slug} value={c.slug}>
+                            {c.title_en}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="Course cover image URL override"
+                        placeholder="Course Image URL (optional override)"
+                        value={storyCourseImgUrl}
+                        onChange={(e) => setStoryCourseImgUrl(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <textarea
+                        required
+                        rows={2}
+                        aria-label="Student testimonial quote English"
+                        placeholder="Student testimonial quote (English)..."
+                        value={storyQuoteEn}
+                        onChange={(e) => setStoryQuoteEn(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <textarea
+                        rows={2}
+                        aria-label="Student testimonial quote Hindi"
+                        placeholder="प्रशंसापत्र संदेश (Hindi — optional)..."
+                        value={storyQuoteHi}
+                        onChange={(e) => setStoryQuoteHi(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      style={{ backgroundColor: 'var(--brand-primary)' }}
+                      className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer"
+                    >
+                      Add Student Success Story
+                    </button>
+                  </form>
+                )}
+
+                <div className="divide-y divide-slate-100 text-sm">
+                  {testimonialsList.map((story) => (
+                    <div key={story.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        <p className="font-semibold text-slate-900">
+                          {story.student_name}{' '}
+                          <span className="text-xs font-medium text-blue-700">· {story.exam_cleared}</span>
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {story.exam_score || story.rank_or_result}
+                          {story.state_ranking ? ` · ${story.state_ranking}` : ''}
+                          {story.course_title_en || story.course_slug
+                            ? ` · Course: ${story.course_title_en || story.course_slug}`
+                            : ''}
+                        </p>
+                      </div>
+                      {can('cms.manage') && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStory(story)}
+                            className={`px-3 py-1 text-xs font-semibold rounded-lg border cursor-pointer ${
+                              story.is_active !== 0
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-slate-100 border-slate-300 text-slate-600'
+                            }`}
+                          >
+                            {story.is_active !== 0 ? 'Visible' : 'Hidden'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete story for ${story.student_name}`}
+                            onClick={() => handleDeleteStory(story)}
+                            className="p-1.5 text-red-600 hover:text-red-800 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

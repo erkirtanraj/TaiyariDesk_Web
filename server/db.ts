@@ -332,9 +332,18 @@ export function initializeSchema(db: DatabaseSync): void {
       student_name TEXT NOT NULL,
       exam_cleared TEXT NOT NULL,
       rank_or_result TEXT NOT NULL,
+      exam_score TEXT DEFAULT '',
+      state_ranking TEXT DEFAULT '',
       location TEXT NOT NULL,
+      photo_url TEXT DEFAULT '',
+      course_slug TEXT DEFAULT '',
+      course_title_en TEXT DEFAULT '',
+      course_title_hi TEXT DEFAULT '',
+      course_image_url TEXT DEFAULT '',
+      batch_year TEXT DEFAULT '2026',
       quote_en TEXT NOT NULL,
       quote_hi TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1
     );
 
@@ -578,6 +587,23 @@ function seedDatabase(db: DatabaseSync): void {
     const examCols = db.prepare('PRAGMA table_info(exams)').all() as Array<{ name: string }>;
     if (!examCols.some((c) => c.name === 'thumbnail_url')) {
       db.exec("ALTER TABLE exams ADD COLUMN thumbnail_url TEXT DEFAULT ''");
+    }
+    const testimonialCols = db.prepare('PRAGMA table_info(testimonials)').all() as Array<{ name: string }>;
+    const missingTestimonialCols: Array<[string, string]> = [
+      ['exam_score', "TEXT DEFAULT ''"],
+      ['state_ranking', "TEXT DEFAULT ''"],
+      ['photo_url', "TEXT DEFAULT ''"],
+      ['course_slug', "TEXT DEFAULT ''"],
+      ['course_title_en', "TEXT DEFAULT ''"],
+      ['course_title_hi', "TEXT DEFAULT ''"],
+      ['course_image_url', "TEXT DEFAULT ''"],
+      ['batch_year', "TEXT DEFAULT '2026'"],
+      ['sort_order', 'INTEGER NOT NULL DEFAULT 0'],
+    ];
+    for (const [col, def] of missingTestimonialCols) {
+      if (!testimonialCols.some((c) => c.name === col)) {
+        db.exec(`ALTER TABLE testimonials ADD COLUMN ${col} ${def}`);
+      }
     }
   } catch {
     // ignore if table not ready
@@ -1106,40 +1132,141 @@ function seedDatabase(db: DatabaseSync): void {
     for (const f of faqs) insertFaq.run(...f);
   }
 
-  // Seed Testimonials
-  const testCount = (db.prepare('SELECT COUNT(*) as c FROM testimonials').get() as { c: number }).c;
-  if (testCount === 0) {
-    const insertTest = db.prepare(
-      `INSERT INTO testimonials (student_name, exam_cleared, rank_or_result, location, quote_en, quote_hi, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
-    );
-    const items = [
-      [
-        'Saurabh Kumar Mahto',
-        'SSC CGL',
-        'Selected — Tax Assistant (CBIC)',
-        'Ranchi, Jharkhand',
+  // Seed & Backfill Testimonials with Student Photos, Exam Scores, State Rankings & Linked Course Cards
+  const seededStories = [
+    {
+      student_name: 'Saurabh Kumar Mahto',
+      exam_cleared: 'SSC CGL',
+      rank_or_result: 'Selected — Tax Assistant (CBIC)',
+      exam_score: '186.5 / 200 Marks (Tier II)',
+      state_ranking: 'Jharkhand State Rank #04 · AIR 118',
+      location: 'Ranchi, Jharkhand',
+      photo_url: '/src/assets/images/student_topper_saurabh_1797510910446.jpg',
+      course_slug: 'ssc-cgl-2027-foundation-starter',
+      course_title_en: 'SSC CGL 2027 Foundation Starter Batch',
+      course_title_hi: 'एसएससी सीजीएल 2027 फाउंडेशन स्टार्टर बैच',
+      course_image_url: '/src/assets/images/exam_ssc_prep_1797252798240.jpg',
+      batch_year: '2026',
+      quote_en:
         'Switching between Hindi and English topic breakdowns helped me cut Quantitative Aptitude revision time by 40% over 4 months of structured study.',
+      quote_hi:
         'हिंदी और अंग्रेजी टॉपिक ब्रेकडाउन के बीच स्विच करने से मुझे 4 महीनों में गणित के रिवीज़न समय को 40% कम करने में मदद मिली।',
-      ],
-      [
-        'Priya Kumari',
-        'CTET Paper I & II',
-        'Qualified — 124 / 150 Marks',
-        'Patna, Bihar',
+      sort_order: 1,
+    },
+    {
+      student_name: 'Priya Kumari',
+      exam_cleared: 'CTET Paper I & II',
+      rank_or_result: 'Qualified — 134 / 150 Marks',
+      exam_score: '134 / 150 Marks (89.3%)',
+      state_ranking: 'Bihar State Rank #07',
+      location: 'Patna, Bihar',
+      photo_url: '/src/assets/images/student_topper_priya_1797510911362.jpg',
+      course_slug: 'ctet-bilingual-pedagogy-intensive',
+      course_title_en: 'CTET Paper I & II Bilingual Pedagogy Intensive',
+      course_title_hi: 'सीटीईटी पेपर I व II द्विभाषी शिक्षाशास्त्र बैच',
+      course_image_url: '/src/assets/images/exam_teaching_prep_1797252796956.jpg',
+      batch_year: '2026',
+      quote_en:
         'Having Child Development & Pedagogy mapped directly to NCERT weightage removed all guesswork from my final 6-week preparation schedule.',
+      quote_hi:
         'बाल विकास और शिक्षाशास्त्र को सीधे एनसीईआरटी वेटेज से जोड़कर पढ़ने से मेरी अंतिम 6 सप्ताह की तैयारी बेहद सटीक रही।',
-      ],
-      [
-        'Deepak Oraon',
-        'RRB NTPC',
-        'Selected — Senior Commercial Clerk',
-        'Dhanbad, Jharkhand',
+      sort_order: 2,
+    },
+    {
+      student_name: 'Deepak Oraon',
+      exam_cleared: 'RRB NTPC',
+      rank_or_result: 'Selected — Senior Commercial Clerk',
+      exam_score: '91.8 / 100 CBT-2 Score',
+      state_ranking: 'Ranchi Zone Rank #02 · Railway Board',
+      location: 'Dhanbad, Jharkhand',
+      photo_url: '/src/assets/images/student_topper_deepak_1797510910005.jpg',
+      course_slug: 'rrb-ntpc-cbt-master-batch',
+      course_title_en: 'RRB NTPC CBT-1 & CBT-2 Master Coaching Batch',
+      course_title_hi: 'आरआरबी एनटीपीसी सीबीटी-1 व सीबीटी-2 मास्टर बैच',
+      course_image_url: '/src/assets/images/exam_railway_prep_1797252795019.jpg',
+      batch_year: '2026',
+      quote_en:
         'The clean syllabus hierarchy kept General Science and Reasoning organized so I could finish every weak chapter before attempting full mocks.',
+      quote_hi:
         'साफ पाठ्यक्रम संरचना से सामान्य विज्ञान और रीजनिंग के सभी कमजोर अध्यायों को समय पर पूरा करना आसान हो गया।',
-      ],
-    ];
-    for (const t of items) insertTest.run(...t);
+      sort_order: 3,
+    },
+    {
+      student_name: 'Anita Devi',
+      exam_cleared: 'JPSC & JSSC CGL',
+      rank_or_result: 'Recommended — Assistant Section Officer',
+      exam_score: '312 / 400 Mains Score',
+      state_ranking: 'Jharkhand State Rank #11',
+      location: 'Hazaribagh, Jharkhand',
+      photo_url: '/src/assets/images/student_topper_anita_1797510912720.jpg',
+      course_slug: 'jssc-jpsc-jharkhand-special-track',
+      course_title_en: 'JSSC CGL & JPSC Paper II Jharkhand Special Subscription',
+      course_title_hi: 'जेएसएससी सीजीएल व जेपीएससी पेपर II झारखंड विशेष बैच',
+      course_image_url: '/src/assets/images/exam_jharkhand_prep_1797252798734.jpg',
+      batch_year: '2026',
+      quote_en:
+        'Jharkhand Paper II regional history notes and daily bilingual CBT mock drills pushed my score from 68% to 78% within six weeks.',
+      quote_hi:
+        'झारखंड पेपर II के क्षेत्रीय इतिहास नोट्स और दैनिक द्विभाषी सीबीटी मॉक ड्रिल ने छह सप्ताह में मेरा स्कोर 68% से 78% तक पहुंचाया।',
+      sort_order: 4,
+    },
+  ];
+
+  const insertTest = db.prepare(
+    `INSERT INTO testimonials
+     (student_name, exam_cleared, rank_or_result, exam_score, state_ranking, location, photo_url, course_slug, course_title_en, course_title_hi, course_image_url, batch_year, quote_en, quote_hi, sort_order, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+  );
+  const updateLegacyTest = db.prepare(
+    `UPDATE testimonials
+     SET exam_score = COALESCE(NULLIF(exam_score, ''), ?),
+         state_ranking = COALESCE(NULLIF(state_ranking, ''), ?),
+         photo_url = COALESCE(NULLIF(photo_url, ''), ?),
+         course_slug = COALESCE(NULLIF(course_slug, ''), ?),
+         course_title_en = COALESCE(NULLIF(course_title_en, ''), ?),
+         course_title_hi = COALESCE(NULLIF(course_title_hi, ''), ?),
+         course_image_url = COALESCE(NULLIF(course_image_url, ''), ?),
+         batch_year = COALESCE(NULLIF(batch_year, ''), ?),
+         sort_order = CASE WHEN sort_order = 0 THEN ? ELSE sort_order END
+     WHERE id = ?`
+  );
+
+  for (const s of seededStories) {
+    const existingRow = db
+      .prepare('SELECT id FROM testimonials WHERE student_name = ? LIMIT 1')
+      .get(s.student_name) as { id: number } | undefined;
+    if (!existingRow) {
+      insertTest.run(
+        s.student_name,
+        s.exam_cleared,
+        s.rank_or_result,
+        s.exam_score,
+        s.state_ranking,
+        s.location,
+        s.photo_url,
+        s.course_slug,
+        s.course_title_en,
+        s.course_title_hi,
+        s.course_image_url,
+        s.batch_year,
+        s.quote_en,
+        s.quote_hi,
+        s.sort_order
+      );
+    } else {
+      updateLegacyTest.run(
+        s.exam_score,
+        s.state_ranking,
+        s.photo_url,
+        s.course_slug,
+        s.course_title_en,
+        s.course_title_hi,
+        s.course_image_url,
+        s.batch_year,
+        s.sort_order,
+        existingRow.id
+      );
+    }
   }
 
   // Seed Catalog Previews (database-driven roadmap cards for homepage)

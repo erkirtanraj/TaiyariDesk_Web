@@ -111,9 +111,19 @@ export interface TestimonialItem {
   student_name: string;
   exam_cleared: string;
   rank_or_result: string;
+  exam_score?: string;
+  state_ranking?: string;
   location: string;
+  photo_url?: string;
+  course_slug?: string;
+  course_title_en?: string;
+  course_title_hi?: string;
+  course_image_url?: string;
+  batch_year?: string;
   quote_en: string;
   quote_hi: string;
+  sort_order?: number;
+  is_active?: number;
 }
 
 export interface FaqItem {

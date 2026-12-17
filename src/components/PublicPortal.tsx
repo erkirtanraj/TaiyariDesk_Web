@@ -18,7 +18,6 @@ import {
   Phone,
   PhoneCall,
   PlayCircle,
-  Quote,
   Search,
   ShieldCheck,
   Target,
@@ -35,6 +34,7 @@ import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type { CatalogPreview, Locale, PublicBootstrap } from '../types';
 import type { AppView } from './Navbar';
 import { AnimatedNumber } from './AnimatedNumber';
+import { SuccessStorySlider } from './SuccessStorySlider';
 
 interface PublicPortalProps {
   bootstrap: PublicBootstrap;
@@ -675,32 +675,13 @@ export function PublicPortal({ bootstrap, locale, onNavigate }: PublicPortalProp
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {bootstrap.testimonials.map((item) => (
-                  <blockquote
-                    key={item.id}
-                    className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6"
-                  >
-                    <div className="space-y-3">
-                      <Quote className="w-5 h-5 text-blue-400 opacity-80" aria-hidden="true" />
-                      <p className="text-sm text-slate-200 leading-relaxed">
-                        “{pickLocale(locale, item.quote_en, item.quote_hi)}”
-                      </p>
-                    </div>
-                    <footer className="pt-4 border-t border-slate-800 space-y-1">
-                      <p className="font-semibold text-white text-sm no-justify">{item.student_name}</p>
-                      <p className="text-xs text-emerald-400 font-medium inline-flex items-center gap-1.5">
-                        <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{item.exam_cleared} · {item.rank_or_result}</span>
-                      </p>
-                      <p className="text-xs text-slate-400 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
-                        <span>{item.location}</span>
-                      </p>
-                    </footer>
-                  </blockquote>
-                ))}
-              </div>
+              <SuccessStorySlider
+                stories={bootstrap.testimonials}
+                locale={locale}
+                showCardImages={settings.show_card_images !== '0'}
+                enableHoverAnimations={settings.enable_hover_animations !== '0'}
+                onNavigate={onNavigate}
+              />
             </div>
           </section>
         );
