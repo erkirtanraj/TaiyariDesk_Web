@@ -100,3 +100,41 @@ test('getContrastRatio and isDarkColor validate WCAG contrast for all curated th
     assert.ok(ctaContrast >= 4.5, `Preset ${preset.id} CTA contrast ${ctaContrast} should be >= 4.5`);
   }
 });
+
+test('mergeSiteSettings and buildCssVariableMap handle interactive motion, palette, and media controls safely', () => {
+  const merged = mergeSiteSettings({
+    show_header_language_switcher: '0',
+    default_locale: 'hi',
+    enable_hover_animations: '0',
+    enable_page_loading_animation: '0',
+    enable_number_countup: '0',
+    number_countup_speed: 'cinematic',
+    card_palette_mode: 'neutral',
+    show_card_images: '0',
+    show_section_bg_image: '0',
+    catalog_bg_image_url: 'https://cdn.taiyaridesk.in/bg.jpg',
+  });
+
+  assert.equal(merged.show_header_language_switcher, '0');
+  assert.equal(merged.default_locale, 'hi');
+  assert.equal(merged.enable_hover_animations, '0');
+  assert.equal(merged.enable_page_loading_animation, '0');
+  assert.equal(merged.enable_number_countup, '0');
+  assert.equal(merged.number_countup_speed, 'cinematic');
+  assert.equal(merged.card_palette_mode, 'neutral');
+  assert.equal(merged.show_card_images, '0');
+  assert.equal(merged.show_section_bg_image, '0');
+  assert.equal(merged.catalog_bg_image_url, 'https://cdn.taiyaridesk.in/bg.jpg');
+
+  const vars = buildCssVariableMap(merged);
+  assert.ok(vars['--catalog-bg-image'].includes('https://cdn.taiyaridesk.in/bg.jpg'));
+
+  const sanitizedUnsafe = mergeSiteSettings({
+    catalog_bg_image_url: 'javascript:alert(1)',
+    card_palette_mode: 'invalid' as never,
+    number_countup_speed: 'invalid' as never,
+  });
+  assert.equal(sanitizedUnsafe.catalog_bg_image_url, '');
+  assert.equal(sanitizedUnsafe.card_palette_mode, 'rgb_cycle');
+  assert.equal(sanitizedUnsafe.number_countup_speed, 'fast');
+});

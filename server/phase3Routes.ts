@@ -2317,6 +2317,9 @@ export function createPhase3Router() {
       ? String(req.body.status)
       : 'published';
 
+    const rawThumb = String(req.body?.thumbnail_url || '').trim();
+    const thumbnailUrl = rawThumb && (rawThumb.startsWith('/') || /^https?:\/\//i.test(rawThumb)) ? rawThumb.slice(0, 400) : '';
+
     const ins = db
       .prepare(
         `INSERT INTO courses (
@@ -2325,8 +2328,8 @@ export function createPhase3Router() {
           description_en, description_hi, course_type, price_inr, discount_price_inr,
           duration_label, language, level, what_you_learn_json, prerequisites_json, features_json,
           starts_at, ends_at, status, is_featured, certificate_enabled, min_completion_percent,
-          seo_title, seo_description, seo_keywords
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          thumbnail_url, seo_title, seo_description, seo_keywords
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         categoryId,
@@ -2355,6 +2358,7 @@ export function createPhase3Router() {
         req.body?.is_featured ? 1 : 0,
         req.body?.certificate_enabled === false ? 0 : 1,
         Math.min(100, Math.max(10, Number(req.body?.min_completion_percent || 100))),
+        thumbnailUrl,
         String(req.body?.seo_title || `${titleEn} | TaiyariDesk`),
         String(req.body?.seo_description || req.body?.short_description_en || ''),
         String(req.body?.seo_keywords || '')
@@ -2390,11 +2394,16 @@ export function createPhase3Router() {
       ? String(req.body.status)
       : String(existing.status);
     const isFeatured = req.body?.is_featured !== undefined ? (req.body.is_featured ? 1 : 0) : Number(existing.is_featured);
+    let nextThumb = String(existing.thumbnail_url || '');
+    if (req.body?.thumbnail_url !== undefined) {
+      const rawThumb = String(req.body.thumbnail_url || '').trim();
+      nextThumb = rawThumb && (rawThumb.startsWith('/') || /^https?:\/\//i.test(rawThumb)) ? rawThumb.slice(0, 400) : '';
+    }
 
     db.prepare(
       `UPDATE courses
        SET title_en = ?, title_hi = ?, status = ?, is_featured = ?,
-           price_inr = ?, discount_price_inr = ?, updated_at = datetime('now')
+           price_inr = ?, discount_price_inr = ?, thumbnail_url = ?, updated_at = datetime('now')
        WHERE id = ?`
     ).run(
       String(req.body?.title_en || existing.title_en),
@@ -2403,6 +2412,7 @@ export function createPhase3Router() {
       isFeatured,
       req.body?.price_inr !== undefined ? Number(req.body.price_inr) : Number(existing.price_inr),
       req.body?.discount_price_inr !== undefined ? Number(req.body.discount_price_inr) : Number(existing.discount_price_inr),
+      nextThumb,
       id
     );
     return res.json({ ok: true });

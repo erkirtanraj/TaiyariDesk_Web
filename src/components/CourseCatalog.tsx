@@ -24,7 +24,6 @@ import {
   CARD_PALETTE,
   getCardPalette,
   resolveCatalogImage,
-  resolveCategoryAccent,
 } from '../lib/catalogMedia';
 import { pickLocale } from '../lib/i18n';
 import type {
@@ -167,8 +166,8 @@ export function CourseCatalog({ locale, initialCategory, onNavigate }: CourseCat
         >
           {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
         </button>
-        {categories.map((cat) => {
-          const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+        {categories.map((cat, idx) => {
+          const tabTone = getCardPalette(cat.slug, idx);
           return (
             <button
               key={cat.id}

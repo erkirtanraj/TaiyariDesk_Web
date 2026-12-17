@@ -8,9 +8,83 @@ import { initializePhase4Schema, seedPhase4Database } from './phase4Db.ts';
 
 let dbInstance: DatabaseSync | null = null;
 
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_LOCATION_FILE = path.join(DATA_DIR, 'db-location.json');
+const DEFAULT_DB_PATH = path.join(DATA_DIR, 'taiyaridesk.db');
+
+export function resolveSafeDatabasePath(requestedPath?: string | null): string {
+  const trimmed = String(requestedPath || '').trim();
+  if (!trimmed) return DEFAULT_DB_PATH;
+  const candidate = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(process.cwd(), trimmed);
+  if (!candidate.startsWith(DATA_DIR + path.sep) || !candidate.toLowerCase().endsWith('.db')) {
+    throw new Error('Database path must reside inside ./data/ and end with .db.');
+  }
+  return candidate;
+}
+
+export function getActiveDatabasePathInfo(): {
+  path: string;
+  displayPath: string;
+  source: 'env' | 'admin' | 'default';
+} {
+  const envPath = (process.env.DATABASE_PATH || '').trim();
+  if (envPath) {
+    return { path: envPath, displayPath: envPath, source: 'env' };
+  }
+  try {
+    if (fs.existsSync(DB_LOCATION_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DB_LOCATION_FILE, 'utf8')) as { databasePath?: string };
+      if (parsed?.databasePath) {
+        const resolved = resolveSafeDatabasePath(parsed.databasePath);
+        const rel = `./${path.relative(process.cwd(), resolved).replace(/\\/g, '/')}`;
+        return { path: resolved, displayPath: rel, source: 'admin' };
+      }
+    }
+  } catch {
+    // Ignore corrupt pointer and fall back to default path
+  }
+  return { path: DEFAULT_DB_PATH, displayPath: './data/taiyaridesk.db', source: 'default' };
+}
+
+export function switchDatabasePath(requestedPath: string): { displayPath: string; resolvedPath: string } {
+  if ((process.env.DATABASE_PATH || '').trim()) {
+    throw new Error('DATABASE_PATH is locked by a server environment variable.');
+  }
+  const targetResolved = resolveSafeDatabasePath(requestedPath);
+  const currentInfo = getActiveDatabasePathInfo();
+  const relDisplay = `./${path.relative(process.cwd(), targetResolved).replace(/\\/g, '/')}`;
+
+  fs.mkdirSync(path.dirname(targetResolved), { recursive: true });
+
+  if (path.resolve(currentInfo.path) !== targetResolved) {
+    if (dbInstance) {
+      try {
+        dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // ignore checkpoint error
+      }
+    }
+    if (!fs.existsSync(targetResolved) && fs.existsSync(currentInfo.path)) {
+      fs.copyFileSync(currentInfo.path, targetResolved);
+    }
+    if (dbInstance) {
+      try {
+        dbInstance.close();
+      } catch {
+        // ignore close error
+      }
+      dbInstance = null;
+    }
+    fs.writeFileSync(DB_LOCATION_FILE, JSON.stringify({ databasePath: relDisplay }, null, 2), 'utf8');
+    getDb();
+  }
+
+  return { displayPath: relDisplay, resolvedPath: targetResolved };
+}
+
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
-  const dbPath = process.env.DATABASE_PATH || path.resolve(process.cwd(), 'data', 'taiyaridesk.db');
+  const { path: dbPath } = getActiveDatabasePathInfo();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA foreign_keys = ON;');
@@ -168,6 +242,7 @@ export function initializeSchema(db: DatabaseSync): void {
       upcoming_date TEXT DEFAULT NULL,
       is_popular INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
+      thumbnail_url TEXT DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (category_id) REFERENCES exam_categories(id) ON DELETE CASCADE
@@ -461,6 +536,16 @@ function seedDatabase(db: DatabaseSync): void {
     ['nav_icon_position', 'header', 'left'],
     ['nav_layout', 'header', 'center'],
     ['nav_items_json', 'header', ''],
+    ['show_header_language_switcher', 'header', '1'],
+    ['default_locale', 'header', 'en'],
+    ['enable_hover_animations', 'appearance', '1'],
+    ['enable_page_loading_animation', 'appearance', '1'],
+    ['enable_number_countup', 'appearance', '1'],
+    ['number_countup_speed', 'appearance', 'fast'],
+    ['card_palette_mode', 'appearance', 'rgb_cycle'],
+    ['show_card_images', 'appearance', '1'],
+    ['show_section_bg_image', 'appearance', '1'],
+    ['catalog_bg_image_url', 'appearance', ''],
     ['announcement_enabled', 'header', '0'],
     ['announcement_text_en', 'header', 'New SSC CGL, RRB NTPC & JSSC 2026 Bilingual CBT Mock Tests are now live!'],
     ['announcement_text_hi', 'header', 'नए SSC CGL, RRB NTPC और JSSC 2026 द्विभाषी CBT मॉक टेस्ट अब लाइव हैं!'],
@@ -480,12 +565,23 @@ function seedDatabase(db: DatabaseSync): void {
     ['contact_address_hi', 'contact', 'कांके रोड, रांची, झारखंड 834008 एवं मुखर्जी नगर, नई दिल्ली'],
     ['smtp_host', 'smtp', 'mail.taiyaridesk.in'],
     ['smtp_port', 'smtp', '587'],
+    ['smtp_username', 'smtp', ''],
     ['smtp_from_name', 'smtp', 'TaiyariDesk'],
     ['smtp_from_email', 'smtp', 'noreply@taiyaridesk.in'],
     ['seo_meta_description_en', 'seo', 'Bilingual competitive exam preparation for SSC, Railway, Teaching, JSSC, JPSC, and State Government examinations.'],
     ['seo_meta_description_hi', 'seo', 'SSC, रेलवे, शिक्षण, JSSC, JPSC और राज्य सरकारी परीक्षाओं के लिए द्विभाषी ऑनलाइन तैयारी मंच।'],
   ];
   for (const s of defaultSettings) insertSetting.run(...s);
+
+  // Idempotent column migration for existing databases
+  try {
+    const examCols = db.prepare('PRAGMA table_info(exams)').all() as Array<{ name: string }>;
+    if (!examCols.some((c) => c.name === 'thumbnail_url')) {
+      db.exec("ALTER TABLE exams ADD COLUMN thumbnail_url TEXT DEFAULT ''");
+    }
+  } catch {
+    // ignore if table not ready
+  }
 
   // Seed Exam Categories, Exams, Subjects, Topics
   const catCount = (db.prepare('SELECT COUNT(*) as c FROM exam_categories').get() as { c: number }).c;

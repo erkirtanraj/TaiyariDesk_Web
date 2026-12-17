@@ -5,6 +5,7 @@ import {
   formatFastForwardFrame,
   formatNumericSegment,
   parseFastForwardNumber,
+  type NumberCountupSpeed,
 } from '../lib/animatedNumber';
 
 interface AnimatedNumberProps {
@@ -15,12 +16,25 @@ interface AnimatedNumberProps {
   useGrouping?: boolean;
   isIndianGrouping?: boolean;
   durationMs?: number;
+  speed?: NumberCountupSpeed;
   className?: string;
 }
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function isGlobalCountupEnabled(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.documentElement.dataset.numberCountup !== '0';
+}
+
+function getGlobalCountupSpeed(): NumberCountupSpeed {
+  if (typeof document === 'undefined') return 'fast';
+  const raw = document.documentElement.dataset.countupSpeed;
+  if (raw === 'normal' || raw === 'cinematic') return raw;
+  return 'fast';
 }
 
 /**
@@ -35,12 +49,13 @@ export function AnimatedNumber({
   useGrouping = false,
   isIndianGrouping = false,
   durationMs,
+  speed,
   className = '',
 }: AnimatedNumberProps) {
   const spanRef = useRef<HTMLSpanElement | null>(null);
   const [display, setDisplay] = useState<string>(() => {
     const safeTarget = Number.isFinite(value) ? value : 0;
-    if (prefersReducedMotion() || safeTarget <= 0) {
+    if (prefersReducedMotion() || !isGlobalCountupEnabled() || safeTarget <= 0) {
       return `${prefix}${formatNumericSegment(safeTarget, { decimals, useGrouping, isIndianGrouping })}${suffix}`;
     }
     return `${prefix}${formatNumericSegment(0, { decimals, useGrouping, isIndianGrouping })}${suffix}`;
@@ -54,14 +69,15 @@ export function AnimatedNumber({
       isIndianGrouping,
     })}${suffix}`;
 
-    if (prefersReducedMotion() || safeTarget <= 0) {
+    if (prefersReducedMotion() || !isGlobalCountupEnabled() || safeTarget <= 0) {
       setDisplay(finalText);
       return;
     }
 
     let rafId = 0;
     let started = false;
-    const duration = durationMs ?? computeFastForwardDuration(safeTarget);
+    const effectiveSpeed = speed || getGlobalCountupSpeed();
+    const duration = durationMs ?? computeFastForwardDuration(safeTarget, effectiveSpeed);
 
     const runAnimation = () => {
       if (started) return;
@@ -112,7 +128,7 @@ export function AnimatedNumber({
       observer.disconnect();
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [value, prefix, suffix, decimals, useGrouping, isIndianGrouping, durationMs]);
+  }, [value, prefix, suffix, decimals, useGrouping, isIndianGrouping, durationMs, speed]);
 
   return (
     <span ref={spanRef} data-animated-number="true" className={`tabular-nums ${className}`}>
@@ -158,7 +174,8 @@ function isEligibleTextNode(node: Text): boolean {
 export function useGlobalFastForwardNumbers(
   containerRef: RefObject<HTMLElement | null>,
   routeKey: string,
-  enabled = true
+  enabled = true,
+  speed: NumberCountupSpeed = 'fast'
 ) {
   useEffect(() => {
     const root = containerRef.current;
@@ -181,7 +198,7 @@ export function useGlobalFastForwardNumbers(
       if (!parsed) return;
 
       const maxTarget = Math.max(...parsed.segments.map((s) => s.target));
-      const duration = computeFastForwardDuration(maxTarget);
+      const duration = computeFastForwardDuration(maxTarget, speed);
       const startTime = performance.now();
       const record: { targetText: string; lastWritten: string; rafId?: number } = {
         targetText: currentRaw,
@@ -307,5 +324,5 @@ export function useGlobalFastForwardNumbers(
       }
       activeRafs.clear();
     };
-  }, [containerRef, routeKey, enabled]);
+  }, [containerRef, routeKey, enabled, speed]);
 }

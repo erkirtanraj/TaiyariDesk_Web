@@ -135,6 +135,7 @@ export function Navbar({
   const isSticky = themeSettings.header_sticky !== '0';
   const showRgbBar = themeSettings.show_rgb_bar !== '0';
   const showNavIcons = themeSettings.show_nav_icons !== '0';
+  const showHeaderLangSwitcher = themeSettings.show_header_language_switcher !== '0';
   const isTopIcon = themeSettings.nav_icon_position === 'top';
   const showAnnouncement = themeSettings.announcement_enabled === '1';
   const announcementText = pickLocale(
@@ -226,49 +227,53 @@ export function Navbar({
 
         {/* Zone 3: Header Language Switcher + Primary CTA Button + Mobile Drawer Toggle */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Desktop / Tablet Bilingual Toggle inside Header */}
-          <div
-            role="group"
-            aria-label="Language switcher"
-            className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-white/12 border border-white/20 backdrop-blur-xs shrink-0"
-          >
-            <Globe className="w-3.5 h-3.5 text-white/85 ml-2 mr-1 shrink-0" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => onChangeLocale('en')}
-              aria-pressed={locale === 'en'}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                locale === 'en'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-white/90 hover:text-white hover:bg-white/12'
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeLocale('hi')}
-              aria-pressed={locale === 'hi'}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                locale === 'hi'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-white/90 hover:text-white hover:bg-white/12'
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
+          {showHeaderLangSwitcher && (
+            <>
+              {/* Desktop / Tablet Bilingual Toggle inside Header */}
+              <div
+                role="group"
+                aria-label="Language switcher"
+                className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-white/12 border border-white/20 backdrop-blur-xs shrink-0"
+              >
+                <Globe className="w-3.5 h-3.5 text-white/85 ml-2 mr-1 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('en')}
+                  aria-pressed={locale === 'en'}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    locale === 'en'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-white/90 hover:text-white hover:bg-white/12'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('hi')}
+                  aria-pressed={locale === 'hi'}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    locale === 'hi'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-white/90 hover:text-white hover:bg-white/12'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
 
-          {/* Compact Mobile Language Toggle Button in Header */}
-          <button
-            type="button"
-            onClick={() => onChangeLocale(locale === 'en' ? 'hi' : 'en')}
-            aria-label={locale === 'en' ? 'Switch language to Hindi' : 'Switch language to English'}
-            className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white/14 border border-white/25 text-white hover:bg-white/22 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{locale === 'en' ? 'हिन्दी' : 'EN'}</span>
-          </button>
+              {/* Compact Mobile Language Toggle Button in Header */}
+              <button
+                type="button"
+                onClick={() => onChangeLocale(locale === 'en' ? 'hi' : 'en')}
+                aria-label={locale === 'en' ? 'Switch language to Hindi' : 'Switch language to English'}
+                className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white/14 border border-white/25 text-white hover:bg-white/22 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{locale === 'en' ? 'हिन्दी' : 'EN'}</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -316,34 +321,36 @@ export function Navbar({
               <span>{item.label}</span>
             </button>
           ))}
-          <div className="pt-2 mt-2 border-t border-white/15 flex items-center justify-between gap-2 px-1">
-            <span className="text-xs font-medium text-white/80 inline-flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              {locale === 'hi' ? 'भाषा चुनें' : 'Language'}
-            </span>
-            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-white/12 border border-white/20">
-              <button
-                type="button"
-                onClick={() => onChangeLocale('en')}
-                aria-pressed={locale === 'en'}
-                className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                  locale === 'en' ? 'bg-white text-slate-900' : 'text-white/90'
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeLocale('hi')}
-                aria-pressed={locale === 'hi'}
-                className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                  locale === 'hi' ? 'bg-white text-slate-900' : 'text-white/90'
-                }`}
-              >
-                हिन्दी
-              </button>
+          {showHeaderLangSwitcher && (
+            <div className="pt-2 mt-2 border-t border-white/15 flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-medium text-white/80 inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                {locale === 'hi' ? 'भाषा चुनें' : 'Language'}
+              </span>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-white/12 border border-white/20">
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('en')}
+                  aria-pressed={locale === 'en'}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                    locale === 'en' ? 'bg-white text-slate-900' : 'text-white/90'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLocale('hi')}
+                  aria-pressed={locale === 'hi'}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                    locale === 'hi' ? 'bg-white text-slate-900' : 'text-white/90'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </header>

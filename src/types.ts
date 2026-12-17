@@ -61,6 +61,7 @@ export interface ExamItem {
   upcoming_date: string | null;
   is_popular: number;
   is_active: number;
+  thumbnail_url?: string | null;
   subject_count?: number;
   topic_count?: number;
 }
@@ -1253,6 +1254,9 @@ export interface AdminFinanceOverviewPayload {
   settings: {
     razorpay_enabled: boolean;
     razorpay_mode: 'test' | 'live';
+    razorpay_key_id?: string;
+    has_key_secret?: boolean;
+    has_webhook_secret?: boolean;
     has_real_keys: boolean;
     simulator_available: boolean;
     gst_enabled: boolean;

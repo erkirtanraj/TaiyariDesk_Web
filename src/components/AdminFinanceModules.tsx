@@ -53,6 +53,10 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
 
   // Settings form state
   const [settingsState, setSettingsState] = useState<AdminFinanceOverviewPayload['settings'] | null>(null);
+  const [rzpKeySecretInput, setRzpKeySecretInput] = useState('');
+  const [rzpWebhookSecretInput, setRzpWebhookSecretInput] = useState('');
+  const [clearRzpKeySecret, setClearRzpKeySecret] = useState(false);
+  const [clearRzpWebhookSecret, setClearRzpWebhookSecret] = useState(false);
 
   // Partial refund override map
   const [partialRefundInr, setPartialRefundInr] = useState<Record<number, string>>({});
@@ -85,9 +89,19 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
     try {
       await apiRequest('/api/admin/finance/settings', {
         method: 'PUT',
-        body: settingsState,
+        body: {
+          ...settingsState,
+          razorpay_key_secret: rzpKeySecretInput.trim() || undefined,
+          razorpay_webhook_secret: rzpWebhookSecretInput.trim() || undefined,
+          clear_razorpay_key_secret: clearRzpKeySecret,
+          clear_razorpay_webhook_secret: clearRzpWebhookSecret,
+        },
       });
-      setFeedback({ type: 'ok', text: 'Gateway, GST, Wallet, and Referral settings saved.' });
+      setRzpKeySecretInput('');
+      setRzpWebhookSecretInput('');
+      setClearRzpKeySecret(false);
+      setClearRzpWebhookSecret(false);
+      setFeedback({ type: 'ok', text: 'Gateway, API Keys, GST, Wallet, and Referral settings saved.' });
       await loadFinance();
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to save finance settings.' });
@@ -770,8 +784,89 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="test">Test Mode (Sandbox / Simulator)</option>
-                  <option value="live">Live Mode (Requires Production Env Keys)</option>
+                  <option value="live">Live Mode (Requires Production Keys)</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Razorpay Key ID (`RAZORPAY_KEY_ID`)</label>
+                <input
+                  type="text"
+                  value={settingsState.razorpay_key_id || ''}
+                  onChange={(e) => setSettingsState({ ...settingsState, razorpay_key_id: e.target.value })}
+                  placeholder="rzp_test_... or rzp_live_..."
+                  className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-semibold text-slate-700">Razorpay Key Secret</label>
+                  <span
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                      settingsState.has_key_secret ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {settingsState.has_key_secret ? 'Configured' : 'Not Set'}
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={rzpKeySecretInput}
+                  onChange={(e) => {
+                    setRzpKeySecretInput(e.target.value);
+                    if (e.target.value) setClearRzpKeySecret(false);
+                  }}
+                  placeholder={settingsState.has_key_secret ? '•••••••• (enter to rotate)' : 'Enter Key Secret'}
+                  className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg bg-white"
+                />
+                {settingsState.has_key_secret && (
+                  <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={clearRzpKeySecret}
+                      onChange={(e) => setClearRzpKeySecret(e.target.checked)}
+                    />
+                    Clear saved Key Secret
+                  </label>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-semibold text-slate-700">Razorpay Webhook Secret</label>
+                  <span
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                      settingsState.has_webhook_secret ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {settingsState.has_webhook_secret ? 'Configured' : 'Not Set'}
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={rzpWebhookSecretInput}
+                  onChange={(e) => {
+                    setRzpWebhookSecretInput(e.target.value);
+                    if (e.target.value) setClearRzpWebhookSecret(false);
+                  }}
+                  placeholder={
+                    settingsState.has_webhook_secret ? '•••••••• (enter to rotate)' : 'Enter Webhook Secret'
+                  }
+                  className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg bg-white"
+                />
+                {settingsState.has_webhook_secret && (
+                  <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={clearRzpWebhookSecret}
+                      onChange={(e) => setClearRzpWebhookSecret(e.target.checked)}
+                    />
+                    Clear saved Webhook Secret
+                  </label>
+                )}
               </div>
 
               <label className="flex items-center gap-2 p-3 border border-slate-200 rounded-lg">
@@ -908,8 +1003,7 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
               <p className="text-xs text-slate-500">
-                Secret keys (`RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) are managed strictly in server `.env` and
-                never stored or exposed in the browser.
+                API secrets are stored write-only on the server and are never exposed back to the browser. Leave secret inputs blank to keep existing keys unchanged.
               </p>
               <button
                 type="submit"

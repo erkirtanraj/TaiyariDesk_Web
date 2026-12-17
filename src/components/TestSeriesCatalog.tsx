@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
-import { CARD_PALETTE, getCardPalette, resolveCategoryAccent } from '../lib/catalogMedia';
+import { getCardPalette } from '../lib/catalogMedia';
 import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
@@ -222,8 +222,8 @@ export function TestSeriesCatalog({
           >
             {locale === 'hi' ? 'सभी श्रेणियां' : 'All Categories'}
           </button>
-          {categories.map((cat) => {
-            const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+          {categories.map((cat, cIdx) => {
+            const tabTone = getCardPalette(cat.slug, cIdx);
             return (
               <button
                 key={cat.id}

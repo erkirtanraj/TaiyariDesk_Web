@@ -15,6 +15,7 @@ import { CartCheckoutView, StorefrontView } from './components/StorefrontAndChec
 import { StudentDashboard } from './components/StudentDashboard';
 import { TestSeriesCatalog } from './components/TestSeriesCatalog';
 import { apiRequest, setAuthToken } from './lib/api';
+import { setActiveCardPaletteMode } from './lib/catalogMedia';
 import { applyThemeToDocument, mergeSiteSettings } from './lib/themeSettings';
 import type { AuthUser, Locale, PublicBootstrap } from './types';
 
@@ -43,17 +44,36 @@ export default function App() {
   const [previewSettings, setPreviewSettings] = useState<Record<string, string> | null>(null);
   const [loadError, setLoadError] = useState('');
   const [pageLoadingBarActive, setPageLoadingBarActive] = useState(true);
+  const localeUserChangedRef = useRef(false);
   const pageStageRef = useRef<HTMLDivElement | null>(null);
 
   const pageTransitionKey = useMemo(() => JSON.stringify(view), [view]);
 
+  const activeRawSettings = previewSettings || bootstrap?.settings || {};
+  const effectiveTheme = useMemo(() => mergeSiteSettings(activeRawSettings), [activeRawSettings]);
+  setActiveCardPaletteMode(effectiveTheme.card_palette_mode);
+
+  const handleUserChangeLocale = useCallback((next: Locale) => {
+    localeUserChangedRef.current = true;
+    setLocale(next);
+  }, []);
+
   useEffect(() => {
+    if (effectiveTheme.enable_page_loading_animation !== '1') {
+      setPageLoadingBarActive(false);
+      return;
+    }
     setPageLoadingBarActive(true);
     const timer = window.setTimeout(() => setPageLoadingBarActive(false), 520);
     return () => window.clearTimeout(timer);
-  }, [pageTransitionKey]);
+  }, [pageTransitionKey, effectiveTheme.enable_page_loading_animation]);
 
-  useGlobalFastForwardNumbers(pageStageRef, `${pageTransitionKey}:${locale}`, view.type !== 'cbt' && Boolean(bootstrap));
+  useGlobalFastForwardNumbers(
+    pageStageRef,
+    `${pageTransitionKey}:${locale}:${effectiveTheme.number_countup_speed}`,
+    view.type !== 'cbt' && Boolean(bootstrap) && effectiveTheme.enable_number_countup === '1',
+    effectiveTheme.number_countup_speed
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -75,7 +95,10 @@ export default function App() {
       if (authStatus.user) {
         setUser(authStatus.user);
       }
-      applyThemeToDocument(pub.settings);
+      const applied = applyThemeToDocument(pub.settings);
+      if (!localeUserChangedRef.current && !authStatus.user) {
+        setLocale(applied.default_locale);
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to TaiyariDesk server.');
     }
@@ -207,31 +230,32 @@ export default function App() {
     );
   }
 
-  const activeRawSettings = previewSettings || bootstrap.settings;
-  const effectiveTheme = mergeSiteSettings(activeRawSettings);
   const brandName = effectiveTheme.brand_name || 'TaiyariDesk';
   const isDistractionFreeCbt = view.type === 'cbt';
+  const pageAnimEnabled = effectiveTheme.enable_page_loading_animation === '1';
 
   return (
     <div
       className="min-h-screen flex flex-col text-slate-900"
       style={{ backgroundColor: 'var(--surface-canvas)' }}
     >
-      {pageLoadingBarActive && <div key={`bar-${pageTransitionKey}`} className="page-loading-bar" aria-hidden="true" />}
+      {pageAnimEnabled && pageLoadingBarActive && (
+        <div key={`bar-${pageTransitionKey}`} className="page-loading-bar" aria-hidden="true" />
+      )}
 
       {!isDistractionFreeCbt && (
         <Navbar
           brandName={brandName}
           themeSettings={effectiveTheme}
           locale={locale}
-          onChangeLocale={setLocale}
+          onChangeLocale={handleUserChangeLocale}
           user={user}
           currentView={view}
           onNavigate={handleNavigate}
         />
       )}
 
-      <div ref={pageStageRef} key={pageTransitionKey} className="flex-1 page-enter-animate">
+      <div ref={pageStageRef} key={pageTransitionKey} className={`flex-1 ${pageAnimEnabled ? 'page-enter-animate' : ''}`}>
         {view.type === 'home' && (
           <PublicPortal
             bootstrap={bootstrap}
@@ -312,7 +336,7 @@ export default function App() {
             attemptId={view.attemptId}
             user={user}
             locale={locale}
-            onChangeLocale={setLocale}
+            onChangeLocale={handleUserChangeLocale}
             onNavigate={handleNavigate}
           />
         )}
@@ -321,7 +345,7 @@ export default function App() {
           <ExamResultView
             attemptId={view.attemptId}
             locale={locale}
-            onChangeLocale={setLocale}
+            onChangeLocale={handleUserChangeLocale}
             onNavigate={handleNavigate}
           />
         )}
@@ -352,7 +376,7 @@ export default function App() {
             user={user}
             locale={locale}
             pendingVerificationToken={pendingVerifyToken}
-            onChangeLocale={setLocale}
+            onChangeLocale={handleUserChangeLocale}
             onUserUpdated={setUser}
             onSignOut={handleSignOut}
             onNavigate={handleNavigate}
@@ -363,7 +387,7 @@ export default function App() {
           <InstructorDashboard
             user={user}
             locale={locale}
-            onChangeLocale={setLocale}
+            onChangeLocale={handleUserChangeLocale}
             onSignOut={handleSignOut}
           />
         )}
@@ -372,7 +396,7 @@ export default function App() {
           <AdminDashboard
             user={user}
             locale={locale}
-            onChangeLocale={setLocale}
+            onChangeLocale={handleUserChangeLocale}
             onSettingsUpdated={loadBootstrap}
             onLivePreviewSettings={setPreviewSettings}
             onSignOut={handleSignOut}
@@ -384,7 +408,7 @@ export default function App() {
         <Footer
           bootstrap={{ ...bootstrap, settings: activeRawSettings }}
           locale={locale}
-          onChangeLocale={setLocale}
+          onChangeLocale={handleUserChangeLocale}
           onNavigate={handleNavigate}
         />
       )}

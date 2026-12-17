@@ -28,7 +28,6 @@ import {
   CARD_PALETTE,
   getCardPalette,
   resolveCatalogImage,
-  resolveCategoryAccent,
 } from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type { CmsPage, ExamCategory, ExamItem, Locale, SubjectItem } from '../types';
@@ -173,8 +172,8 @@ export function ExamDirectory({
           >
             {t(locale, 'allCategories')}
           </button>
-          {categories.map((c) => {
-            const tabTone = CARD_PALETTE[resolveCategoryAccent(c.slug)];
+          {categories.map((c, cIdx) => {
+            const tabTone = getCardPalette(c.slug, cIdx);
             return (
               <button
                 key={c.id}
@@ -222,7 +221,11 @@ export function ExamDirectory({
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {items.map((exam, idx) => {
-              const imgUrl = resolveCatalogImage({ categorySlug: exam.category_slug, slug: exam.slug });
+              const imgUrl = resolveCatalogImage({
+                thumbnailUrl: exam.thumbnail_url,
+                categorySlug: exam.category_slug,
+                slug: exam.slug,
+              });
               const imgKey = `dir-${exam.id}-${imgUrl}`;
               const tone = getCardPalette(exam.category_slug || exam.slug, idx);
               return (

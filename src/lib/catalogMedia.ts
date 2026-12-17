@@ -11,6 +11,7 @@ export const CATEGORY_IMAGE_MAP: Record<string, string> = {
 };
 
 export type CatalogAccentTone = 'blue' | 'green' | 'red';
+export type CardPaletteMode = 'rgb_cycle' | 'blue' | 'green' | 'red' | 'neutral';
 
 export function isValidImageUrl(url?: string | null): boolean {
   if (!url || typeof url !== 'string') return false;
@@ -67,7 +68,7 @@ export function resolveCatalogImage(input: {
 }
 
 export interface CardPaletteTokens {
-  tone: CatalogAccentTone;
+  tone: CatalogAccentTone | 'neutral';
   topBar: string;
   cardSurface: string;
   divider: string;
@@ -130,6 +131,36 @@ export const CARD_PALETTE: Record<CatalogAccentTone, CardPaletteTokens> = {
     softSurface: 'bg-red-50/75 border-red-200/80',
   },
 };
+
+export const NEUTRAL_CARD_PALETTE: CardPaletteTokens = {
+  tone: 'neutral',
+  topBar: 'bg-slate-700',
+  cardSurface: 'bg-white border-slate-200 hover:border-slate-400',
+  divider: 'border-slate-200',
+  bodyIcon: 'text-slate-700',
+  bodyLabel: 'text-slate-700',
+  footerBg: 'bg-slate-50 border-slate-200',
+  footerMeta: 'text-slate-600',
+  ctaText: 'text-slate-800 hover:text-slate-950',
+  ctaButton: 'bg-slate-800 hover:bg-slate-900 text-white',
+  activeTab: 'bg-slate-800 text-white border-slate-800 shadow-xs',
+  eyebrow: 'text-slate-200',
+  softSurface: 'bg-slate-50 border-slate-200',
+};
+
+let activeCardPaletteMode: CardPaletteMode = 'rgb_cycle';
+
+export function setActiveCardPaletteMode(mode?: CardPaletteMode | string | null): void {
+  if (mode === 'blue' || mode === 'green' || mode === 'red' || mode === 'neutral' || mode === 'rgb_cycle') {
+    activeCardPaletteMode = mode;
+  } else {
+    activeCardPaletteMode = 'rgb_cycle';
+  }
+}
+
+export function getActiveCardPaletteMode(): CardPaletteMode {
+  return activeCardPaletteMode;
+}
 
 const RGB_TONE_CYCLE: CatalogAccentTone[] = ['blue', 'green', 'red'];
 
@@ -205,6 +236,15 @@ export function resolveCardTone(hint?: string | null, fallbackIndex?: number): C
   return 'blue';
 }
 
-export function getCardPalette(hint?: string | null, fallbackIndex?: number): CardPaletteTokens {
+export function getCardPalette(
+  hint?: string | null,
+  fallbackIndex?: number,
+  modeOverride?: CardPaletteMode
+): CardPaletteTokens {
+  const mode = modeOverride ?? activeCardPaletteMode;
+  if (mode === 'neutral') return NEUTRAL_CARD_PALETTE;
+  if (mode === 'blue' || mode === 'green' || mode === 'red') {
+    return CARD_PALETTE[mode];
+  }
   return CARD_PALETTE[resolveCardTone(hint, fallbackIndex)];
 }

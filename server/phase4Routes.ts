@@ -55,13 +55,13 @@ function getSetting(key: string, fallback = ''): string {
   return row ? String(row.setting_value) : fallback;
 }
 
-function getGatewayRuntimeConfig() {
+export function getGatewayRuntimeConfig() {
   const modeSetting = getSetting('razorpay_mode', (process.env.RAZORPAY_MODE || 'test').toLowerCase());
   const mode: 'test' | 'live' = modeSetting === 'live' ? 'live' : 'test';
   const enabled = getSetting('razorpay_enabled', process.env.RAZORPAY_ENABLED === 'false' ? '0' : '1') === '1';
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const keyId = (getSetting('razorpay_key_id') || process.env.RAZORPAY_KEY_ID || '').trim();
+  const keySecret = (getSetting('razorpay_key_secret') || process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const webhookSecret = (getSetting('razorpay_webhook_secret') || process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
   const hasRealKeys = Boolean(keyId && keySecret);
   // Test simulator is strictly disabled in live mode
   const simulatorAvailable = mode === 'test' && !hasRealKeys;
@@ -2349,7 +2349,12 @@ export function createPhase4Router() {
       settings: {
         razorpay_enabled: gw.enabled,
         razorpay_mode: gw.mode,
+        razorpay_key_id: gw.keyId,
         has_real_keys: gw.hasRealKeys,
+        has_key_secret: Boolean((getSetting('razorpay_key_secret') || process.env.RAZORPAY_KEY_SECRET || '').trim()),
+        has_webhook_secret: Boolean(
+          (getSetting('razorpay_webhook_secret') || process.env.RAZORPAY_WEBHOOK_SECRET || '').trim()
+        ),
         simulator_available: gw.simulatorAvailable,
         gst_enabled: tax.gstEnabled,
         gst_pricing_mode: tax.pricingMode,
@@ -2419,6 +2424,19 @@ export function createPhase4Router() {
     if (b.razorpay_enabled !== undefined) upsert.run('razorpay_enabled', b.razorpay_enabled ? '1' : '0', 'payments');
     if (b.razorpay_mode === 'test' || b.razorpay_mode === 'live') {
       upsert.run('razorpay_mode', b.razorpay_mode, 'payments');
+    }
+    if (b.razorpay_key_id !== undefined) {
+      upsert.run('razorpay_key_id', String(b.razorpay_key_id).trim().slice(0, 160), 'payments');
+    }
+    if (b.clear_razorpay_key_secret === true) {
+      upsert.run('razorpay_key_secret', '', 'payments');
+    } else if (typeof b.razorpay_key_secret === 'string' && b.razorpay_key_secret.trim().length > 0) {
+      upsert.run('razorpay_key_secret', b.razorpay_key_secret.trim().slice(0, 240), 'payments');
+    }
+    if (b.clear_razorpay_webhook_secret === true) {
+      upsert.run('razorpay_webhook_secret', '', 'payments');
+    } else if (typeof b.razorpay_webhook_secret === 'string' && b.razorpay_webhook_secret.trim().length > 0) {
+      upsert.run('razorpay_webhook_secret', b.razorpay_webhook_secret.trim().slice(0, 240), 'payments');
     }
     if (b.gst_enabled !== undefined) upsert.run('gst_enabled', b.gst_enabled ? '1' : '0', 'tax');
     if (b.gst_pricing_mode === 'inclusive' || b.gst_pricing_mode === 'exclusive') {

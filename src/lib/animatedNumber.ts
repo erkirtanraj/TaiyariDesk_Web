@@ -152,13 +152,15 @@ export function formatFastForwardFrame(parsed: ParsedFastForwardText, progress: 
   return out;
 }
 
+export type NumberCountupSpeed = 'fast' | 'normal' | 'cinematic';
+
 /**
- * Computes a snappy fast-forward animation duration (ms) scaled lightly to number magnitude.
+ * Computes a snappy fast-forward animation duration (ms) scaled lightly to number magnitude and admin speed.
  */
-export function computeFastForwardDuration(target: number): number {
+export function computeFastForwardDuration(target: number, speed: NumberCountupSpeed = 'fast'): number {
   const abs = Math.abs(target);
-  if (abs <= 10) return 420;
-  if (abs <= 100) return 540;
-  if (abs <= 1000) return 650;
-  return 760;
+  const base = abs <= 10 ? 420 : abs <= 100 ? 540 : abs <= 1000 ? 650 : 760;
+  if (speed === 'normal') return Math.round(base * 1.45);
+  if (speed === 'cinematic') return Math.round(base * 2.1);
+  return base;
 }

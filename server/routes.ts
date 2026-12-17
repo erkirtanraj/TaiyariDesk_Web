@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response, type NextFunction } from 'express';
-import { getDb, logAudit } from './db.ts';
+import {
+  getActiveDatabasePathInfo,
+  getDb,
+  logAudit,
+  switchDatabasePath,
+} from './db.ts';
 import {
   createRateLimiter,
   generateOpaqueToken,
@@ -16,7 +21,7 @@ import {
   verifyPassword,
   verifySecretTimingSafe,
 } from './security.ts';
-import { attributeReferralOnRegistration } from './phase4Routes.ts';
+import { attributeReferralOnRegistration, getGatewayRuntimeConfig } from './phase4Routes.ts';
 import {
   DEFAULT_NAV_ITEMS,
   sanitizeNavIcon,
@@ -197,7 +202,13 @@ function isAdminSetupRequired(): boolean {
   return row.c === 0;
 }
 
-function getSettingsMap(): Record<string, string> {
+const SECRET_SETTING_KEYS = new Set([
+  'smtp_password',
+  'razorpay_key_secret',
+  'razorpay_webhook_secret',
+]);
+
+function getRawSettingsMap(): Record<string, string> {
   const db = getDb();
   const rows = db.prepare('SELECT setting_key, setting_value FROM settings').all() as Array<{
     setting_key: string;
@@ -208,15 +219,35 @@ function getSettingsMap(): Record<string, string> {
   return out;
 }
 
+function getSettingsMap(): Record<string, string> {
+  const all = getRawSettingsMap();
+  const safe: Record<string, string> = {};
+  for (const [k, v] of Object.entries(all)) {
+    if (!SECRET_SETTING_KEYS.has(k)) {
+      safe[k] = v;
+    }
+  }
+  return safe;
+}
+
 const PRIVATE_SETTING_KEYS = new Set([
+  'admin_bootstrap_email',
+  'database_path',
   'smtp_host',
   'smtp_port',
+  'smtp_username',
+  'smtp_password',
   'smtp_from_name',
   'smtp_from_email',
+  'razorpay_mode',
+  'razorpay_enabled',
+  'razorpay_key_id',
+  'razorpay_key_secret',
+  'razorpay_webhook_secret',
 ]);
 
 function getPublicSettingsMap(): Record<string, string> {
-  const all = getSettingsMap();
+  const all = getRawSettingsMap();
   const pub: Record<string, string> = {};
   for (const [k, v] of Object.entries(all)) {
     if (!PRIVATE_SETTING_KEYS.has(k)) {
@@ -224,6 +255,12 @@ function getPublicSettingsMap(): Record<string, string> {
     }
   }
   return pub;
+}
+
+function isMailConfigured(): boolean {
+  if ((process.env.MAIL_HOST || '').trim()) return true;
+  const raw = getRawSettingsMap();
+  return Boolean((raw.smtp_host || '').trim()) && Boolean((raw.smtp_password || '').trim());
 }
 
 export function createApiRouter() {
@@ -418,7 +455,7 @@ export function createApiRouter() {
       return res.status(201).json({
         token,
         user,
-        verificationToken: !process.env.MAIL_HOST ? rawVerifyToken : undefined,
+        verificationToken: !isMailConfigured() ? rawVerifyToken : undefined,
       });
     } catch {
       try {
@@ -590,7 +627,7 @@ export function createApiRouter() {
     ).run(userId, hashToken(rawVerifyToken), expiresAt);
     return res.json({
       ok: true,
-      verificationToken: !process.env.MAIL_HOST ? rawVerifyToken : undefined,
+      verificationToken: !isMailConfigured() ? rawVerifyToken : undefined,
     });
   });
 
@@ -620,7 +657,7 @@ export function createApiRouter() {
         entityId: user.id,
         ipAddress: getClientIp(req),
       });
-      if (!process.env.MAIL_HOST) {
+      if (!isMailConfigured()) {
         previewResetToken = rawToken;
       }
     }
@@ -1527,6 +1564,8 @@ export function createApiRouter() {
     const conductingBody = String(req.body?.conducting_body || '').trim();
     const upcomingDate = req.body?.upcoming_date ? String(req.body.upcoming_date).trim() : null;
     const isPopular = req.body?.is_popular ? 1 : 0;
+    const rawThumb = String(req.body?.thumbnail_url || '').trim();
+    const thumbnailUrl = rawThumb ? sanitizeUrl(rawThumb) || '' : '';
     const slug = sanitizeSlug(req.body?.slug || nameEn);
 
     if (!categoryId || nameEn.length < 2 || !slug) {
@@ -1542,10 +1581,22 @@ export function createApiRouter() {
 
     const ins = db
       .prepare(
-        `INSERT INTO exams (category_id, slug, name_en, name_hi, short_code, description_en, description_hi, conducting_body, upcoming_date, is_popular, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+        `INSERT INTO exams (category_id, slug, name_en, name_hi, short_code, description_en, description_hi, conducting_body, upcoming_date, is_popular, is_active, thumbnail_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
       )
-      .run(categoryId, slug, nameEn, nameHi, shortCode, descEn, descHi, conductingBody, upcomingDate, isPopular);
+      .run(
+        categoryId,
+        slug,
+        nameEn,
+        nameHi,
+        shortCode,
+        descEn,
+        descHi,
+        conductingBody,
+        upcomingDate,
+        isPopular,
+        thumbnailUrl
+      );
 
     logAudit(db, {
       actorUserId: req.user!.id,
@@ -1845,6 +1896,16 @@ export function createApiRouter() {
       'nav_icon_position',
       'nav_layout',
       'nav_items_json',
+      'show_header_language_switcher',
+      'default_locale',
+      'enable_hover_animations',
+      'enable_page_loading_animation',
+      'enable_number_countup',
+      'number_countup_speed',
+      'card_palette_mode',
+      'show_card_images',
+      'show_section_bg_image',
+      'catalog_bg_image_url',
       'announcement_enabled',
       'announcement_text_en',
       'announcement_text_hi',
@@ -1886,7 +1947,7 @@ export function createApiRouter() {
 
         if (key in HEX_COLOR_DEFAULTS) {
           val = sanitizeHexColor(val, HEX_COLOR_DEFAULTS[key]);
-        } else if (key === 'logo_url') {
+        } else if (key === 'logo_url' || key === 'catalog_bg_image_url') {
           val = val ? sanitizeUrl(val) || '' : '';
         } else if (key === 'brand_icon') {
           val = sanitizeNavIcon(val, 'graduation-cap');
@@ -1896,9 +1957,21 @@ export function createApiRouter() {
           key === 'header_sticky' ||
           key === 'show_rgb_bar' ||
           key === 'show_nav_icons' ||
+          key === 'show_header_language_switcher' ||
+          key === 'enable_hover_animations' ||
+          key === 'enable_page_loading_animation' ||
+          key === 'enable_number_countup' ||
+          key === 'show_card_images' ||
+          key === 'show_section_bg_image' ||
           key === 'announcement_enabled'
         ) {
           val = val === '1' || val === 'true' ? '1' : '0';
+        } else if (key === 'default_locale') {
+          val = val === 'hi' ? 'hi' : 'en';
+        } else if (key === 'number_countup_speed') {
+          val = val === 'normal' || val === 'cinematic' ? val : 'fast';
+        } else if (key === 'card_palette_mode') {
+          val = val === 'blue' || val === 'green' || val === 'red' || val === 'neutral' ? val : 'rgb_cycle';
         } else if (key === 'nav_icon_position') {
           val = val === 'top' ? 'top' : 'left';
         } else if (key === 'nav_layout') {
@@ -1924,7 +1997,7 @@ export function createApiRouter() {
         action: 'settings.updated',
         entityType: 'settings',
         entityId: 'system',
-        details: 'Updated appearance, nav bar, icons, and system settings.',
+        details: 'Updated appearance, animations, nav bar, icons, and system settings.',
         ipAddress: getClientIp(req),
       });
       db.exec('COMMIT');
@@ -1947,6 +2020,16 @@ export function createApiRouter() {
       nav_icon_position: 'left',
       nav_layout: 'center',
       nav_items_json: serializeNavItems(DEFAULT_NAV_ITEMS),
+      show_header_language_switcher: '1',
+      default_locale: 'en',
+      enable_hover_animations: '1',
+      enable_page_loading_animation: '1',
+      enable_number_countup: '1',
+      number_countup_speed: 'fast',
+      card_palette_mode: 'rgb_cycle',
+      show_card_images: '1',
+      show_section_bg_image: '1',
+      catalog_bg_image_url: '',
       announcement_enabled: '0',
       body_text_align: 'justify',
       font_scale: 'normal',
@@ -1976,6 +2059,261 @@ export function createApiRouter() {
     } catch {
       db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Failed to reset theme settings.' });
+    }
+  });
+
+  function buildSystemConfigSnapshot() {
+    const db = getDb();
+    const raw = getRawSettingsMap();
+    const envAdmin = getEnvBootstrapAdmin();
+    const superAdminRow = db
+      .prepare(
+        `SELECT u.id, u.email
+         FROM users u
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+         INNER JOIN roles r ON r.id = ur.role_id
+         WHERE r.slug = 'super_admin'
+         ORDER BY u.id ASC LIMIT 1`
+      )
+      .get() as { id: number; email: string } | undefined;
+
+    const dbInfo = getActiveDatabasePathInfo();
+    let dbSizeBytes = 0;
+    try {
+      if (fs.existsSync(dbInfo.path)) {
+        dbSizeBytes = fs.statSync(dbInfo.path).size;
+      }
+    } catch {
+      dbSizeBytes = 0;
+    }
+
+    const gw = getGatewayRuntimeConfig();
+
+    return {
+      admin: {
+        bootstrap_email: envAdmin?.email || raw.admin_bootstrap_email || superAdminRow?.email || 'admin@taiyaridesk.in',
+        super_admin_email: superAdminRow?.email || '',
+        password_configured: Boolean(envAdmin) || Boolean(superAdminRow),
+        env_locked: Boolean(envAdmin),
+      },
+      database: {
+        path: dbInfo.displayPath,
+        active_resolved_path: dbInfo.path,
+        source: dbInfo.source,
+        env_locked: Boolean((process.env.DATABASE_PATH || '').trim()),
+        size_bytes: dbSizeBytes,
+      },
+      mail: {
+        host: (process.env.MAIL_HOST || '').trim() || raw.smtp_host || 'mail.taiyaridesk.in',
+        port: (process.env.MAIL_PORT || '').trim() || raw.smtp_port || '587',
+        username: (process.env.MAIL_USERNAME || '').trim() || raw.smtp_username || '',
+        from_address: (process.env.MAIL_FROM_ADDRESS || '').trim() || raw.smtp_from_email || 'noreply@taiyaridesk.in',
+        from_name: raw.smtp_from_name || 'TaiyariDesk',
+        has_password: Boolean((process.env.MAIL_PASSWORD || '').trim() || (raw.smtp_password || '').trim()),
+        configured: isMailConfigured(),
+        source: (process.env.MAIL_HOST || '').trim() ? 'env' : 'database',
+      },
+      razorpay: {
+        mode: gw.mode,
+        enabled: gw.enabled,
+        key_id: gw.keyId,
+        has_key_secret: gw.hasRealKeys || Boolean((raw.razorpay_key_secret || '').trim() || (process.env.RAZORPAY_KEY_SECRET || '').trim()),
+        has_webhook_secret: Boolean((raw.razorpay_webhook_secret || '').trim() || (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim()),
+        has_real_keys: gw.hasRealKeys,
+        simulator_available: gw.simulatorAvailable,
+        source: (process.env.RAZORPAY_KEY_ID || '').trim() && !(raw.razorpay_key_id || '').trim() ? 'env' : 'database',
+      },
+    };
+  }
+
+  // Admin Runtime Environment, Credentials, Database, SMTP & Razorpay Config (write-only secrets)
+  router.get('/admin/system-config', requirePermission('settings.manage'), (_req, res) => {
+    return res.json(buildSystemConfigSnapshot());
+  });
+
+  router.put('/admin/system-config', requirePermission('settings.manage'), (req: AuthedRequest, res) => {
+    const b = req.body || {};
+    const db = getDb();
+    const isSuperAdmin = req.user!.roles.includes('super_admin');
+
+    const wantsAdminUpdate =
+      b.admin_bootstrap_email !== undefined || (typeof b.admin_bootstrap_password === 'string' && b.admin_bootstrap_password.length > 0);
+    const wantsDbUpdate = typeof b.database_path === 'string' && b.database_path.trim().length > 0;
+
+    if ((wantsAdminUpdate || wantsDbUpdate) && !isSuperAdmin) {
+      return res.status(403).json({
+        error: 'Only a Super Admin can modify Super Admin credentials or database storage path.',
+      });
+    }
+
+    // Validate before mutating
+    if (b.admin_bootstrap_email !== undefined) {
+      const cleanAdminEmail = String(b.admin_bootstrap_email).trim().toLowerCase();
+      if (!validateEmail(cleanAdminEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid Super Admin email address.' });
+      }
+    }
+    if (typeof b.admin_bootstrap_password === 'string' && b.admin_bootstrap_password.length > 0) {
+      const passCheck = validatePasswordStrength(b.admin_bootstrap_password);
+      if (!passCheck.valid) {
+        return res.status(400).json({ error: passCheck.message });
+      }
+    }
+    if (b.mail_from_address !== undefined && String(b.mail_from_address).trim() !== '') {
+      if (!validateEmail(String(b.mail_from_address).trim().toLowerCase())) {
+        return res.status(400).json({ error: 'Please enter a valid Mail From Email address.' });
+      }
+    }
+    if (b.mail_port !== undefined && String(b.mail_port).trim() !== '') {
+      const p = Number(b.mail_port);
+      if (!Number.isInteger(p) || p < 1 || p > 65535) {
+        return res.status(400).json({ error: 'Mail port must be an integer between 1 and 65535.' });
+      }
+    }
+
+    if (wantsDbUpdate) {
+      try {
+        switchDatabasePath(String(b.database_path).trim());
+      } catch (err) {
+        return res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to switch database storage path.',
+        });
+      }
+    }
+
+    const activeDb = getDb();
+    const upsert = activeDb.prepare(
+      `INSERT INTO settings (setting_key, setting_group, setting_value, updated_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, setting_group = excluded.setting_group, updated_at = datetime('now')`
+    );
+
+    activeDb.exec('BEGIN');
+    try {
+      // 1. Admin Credentials
+      if (wantsAdminUpdate) {
+        const superAdminUser = activeDb
+          .prepare(
+            `SELECT u.id, u.email
+             FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE r.slug = 'super_admin'
+             ORDER BY u.id ASC LIMIT 1`
+          )
+          .get() as { id: number; email: string } | undefined;
+
+        const nextEmail =
+          b.admin_bootstrap_email !== undefined
+            ? String(b.admin_bootstrap_email).trim().toLowerCase()
+            : superAdminUser?.email || 'admin@taiyaridesk.in';
+
+        if (b.admin_bootstrap_email !== undefined) {
+          const conflict = activeDb
+            .prepare('SELECT id FROM users WHERE email = ? AND id != ?')
+            .get(nextEmail, superAdminUser?.id || 0);
+          if (conflict) {
+            activeDb.exec('ROLLBACK');
+            return res.status(409).json({ error: 'Another user account already uses that Super Admin email.' });
+          }
+          upsert.run('admin_bootstrap_email', 'system', nextEmail);
+        }
+
+        if (superAdminUser) {
+          if (typeof b.admin_bootstrap_password === 'string' && b.admin_bootstrap_password.length > 0) {
+            activeDb
+              .prepare(`UPDATE users SET email = ?, password_hash = ?, updated_at = datetime('now') WHERE id = ?`)
+              .run(nextEmail, hashPassword(b.admin_bootstrap_password), superAdminUser.id);
+          } else if (b.admin_bootstrap_email !== undefined) {
+            activeDb
+              .prepare(`UPDATE users SET email = ?, updated_at = datetime('now') WHERE id = ?`)
+              .run(nextEmail, superAdminUser.id);
+          }
+        } else if (typeof b.admin_bootstrap_password === 'string' && b.admin_bootstrap_password.length > 0) {
+          const superRole = activeDb.prepare('SELECT id FROM roles WHERE slug = ?').get('super_admin') as
+            | { id: number }
+            | undefined;
+          if (superRole) {
+            const ins = activeDb
+              .prepare(
+                `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
+                 VALUES (?, ?, '+91 80024 19000', ?, 'en', 'active', datetime('now'))`
+              )
+              .run('TaiyariDesk Super Admin', nextEmail, hashPassword(b.admin_bootstrap_password));
+            activeDb.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(
+              Number(ins.lastInsertRowid),
+              superRole.id
+            );
+          }
+        }
+      }
+
+      if (wantsDbUpdate) {
+        upsert.run('database_path', 'system', getActiveDatabasePathInfo().displayPath);
+      }
+
+      // 2. Mail / SMTP settings
+      if (b.mail_host !== undefined) {
+        upsert.run('smtp_host', 'smtp', String(b.mail_host).trim().slice(0, 200));
+      }
+      if (b.mail_port !== undefined) {
+        upsert.run('smtp_port', 'smtp', String(Number(b.mail_port) || 587));
+      }
+      if (b.mail_username !== undefined) {
+        upsert.run('smtp_username', 'smtp', String(b.mail_username).trim().slice(0, 200));
+      }
+      if (b.clear_mail_password === true) {
+        upsert.run('smtp_password', 'smtp', '');
+      } else if (typeof b.mail_password === 'string' && b.mail_password.length > 0) {
+        upsert.run('smtp_password', 'smtp', b.mail_password.slice(0, 250));
+      }
+      if (b.mail_from_address !== undefined) {
+        upsert.run('smtp_from_email', 'smtp', String(b.mail_from_address).trim().toLowerCase().slice(0, 200));
+      }
+      if (b.mail_from_name !== undefined) {
+        upsert.run('smtp_from_name', 'smtp', String(b.mail_from_name).trim().slice(0, 120));
+      }
+
+      // 3. Razorpay Gateway Settings
+      if (b.razorpay_mode === 'test' || b.razorpay_mode === 'live') {
+        upsert.run('razorpay_mode', 'payments', b.razorpay_mode);
+      }
+      if (b.razorpay_enabled !== undefined) {
+        upsert.run('razorpay_enabled', 'payments', b.razorpay_enabled ? '1' : '0');
+      }
+      if (b.razorpay_key_id !== undefined) {
+        upsert.run('razorpay_key_id', 'payments', String(b.razorpay_key_id).trim().slice(0, 160));
+      }
+      if (b.clear_razorpay_key_secret === true) {
+        upsert.run('razorpay_key_secret', 'payments', '');
+      } else if (typeof b.razorpay_key_secret === 'string' && b.razorpay_key_secret.trim().length > 0) {
+        upsert.run('razorpay_key_secret', 'payments', b.razorpay_key_secret.trim().slice(0, 240));
+      }
+      if (b.clear_razorpay_webhook_secret === true) {
+        upsert.run('razorpay_webhook_secret', 'payments', '');
+      } else if (typeof b.razorpay_webhook_secret === 'string' && b.razorpay_webhook_secret.trim().length > 0) {
+        upsert.run('razorpay_webhook_secret', 'payments', b.razorpay_webhook_secret.trim().slice(0, 240));
+      }
+
+      logAudit(activeDb, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'system.config_updated',
+        entityType: 'settings',
+        entityId: 'system_config',
+        details: 'Updated Admin runtime environment configuration (credentials/DB/SMTP/Razorpay).',
+        ipAddress: getClientIp(req),
+      });
+
+      activeDb.exec('COMMIT');
+      return res.json({ ok: true, config: buildSystemConfigSnapshot() });
+    } catch {
+      try {
+        activeDb.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      return res.status(500).json({ error: 'Failed to update system configuration.' });
     }
   });
 

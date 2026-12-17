@@ -146,6 +146,7 @@ export function AdminDashboard({
   const [examNameHi, setExamNameHi] = useState('');
   const [examBody, setExamBody] = useState('');
   const [examDate, setExamDate] = useState('');
+  const [examThumbUrl, setExamThumbUrl] = useState('');
   const [subjExamId, setSubjExamId] = useState('');
   const [subjNameEn, setSubjNameEn] = useState('');
   const [subjNameHi, setSubjNameHi] = useState('');
@@ -336,6 +337,7 @@ export function AdminDashboard({
           name_hi: examNameHi || examNameEn,
           conducting_body: examBody,
           upcoming_date: examDate || null,
+          thumbnail_url: examThumbUrl.trim() || null,
           is_popular: true,
         },
       });
@@ -343,6 +345,7 @@ export function AdminDashboard({
       setExamNameHi('');
       setExamBody('');
       setExamDate('');
+      setExamThumbUrl('');
       flash('ok', 'Examination created.');
       await loadAcademics();
       onSettingsUpdated();
@@ -1041,6 +1044,14 @@ export function AdminDashboard({
                         onChange={(e) => setExamDate(e.target.value)}
                         className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
+                      <input
+                        type="url"
+                        aria-label="Exam Cover Image URL"
+                        placeholder="Cover Image URL (optional)"
+                        value={examThumbUrl}
+                        onChange={(e) => setExamThumbUrl(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg sm:col-span-2 lg:col-span-5"
+                      />
                       <button
                         type="submit"
                         style={{ backgroundColor: 'var(--brand-primary)' }}
@@ -1369,6 +1380,7 @@ export function AdminDashboard({
             <AdminSettingsPanel
               initialSettings={settingsForm}
               canManage={can('settings.manage')}
+              isSuperAdmin={user.roles.includes('super_admin')}
               locale={locale}
               onSaved={(savedSettings) => {
                 setSettingsForm(savedSettings);

@@ -9,10 +9,12 @@ import {
   Palette,
   RotateCcw,
   Save,
+  Server,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
 import {
   ALLOWED_NAV_ICON_KEYS,
@@ -34,11 +36,48 @@ import {
 import type { Locale } from '../types';
 import { NavIcon } from './NavIcon';
 
-type SettingsSubTab = 'header' | 'navbar' | 'theme' | 'brand' | 'smtp';
+type SettingsSubTab = 'header' | 'navbar' | 'theme' | 'brand' | 'smtp' | 'system';
+
+interface SystemConfigSnapshot {
+  admin: {
+    bootstrap_email: string;
+    super_admin_email: string;
+    password_configured: boolean;
+    env_locked: boolean;
+  };
+  database: {
+    path: string;
+    active_resolved_path: string;
+    source: string;
+    env_locked: boolean;
+    size_bytes: number;
+  };
+  mail: {
+    host: string;
+    port: string;
+    username: string;
+    from_address: string;
+    from_name: string;
+    has_password: boolean;
+    configured: boolean;
+    source: string;
+  };
+  razorpay: {
+    mode: 'test' | 'live';
+    enabled: boolean;
+    key_id: string;
+    has_key_secret: boolean;
+    has_webhook_secret: boolean;
+    has_real_keys: boolean;
+    simulator_available: boolean;
+    source: string;
+  };
+}
 
 interface AdminSettingsPanelProps {
   initialSettings: Record<string, string>;
   canManage: boolean;
+  isSuperAdmin?: boolean;
   locale: Locale;
   onSaved: (next: Record<string, string>) => void;
   onLivePreview: (draft: Record<string, string> | null) => void;
@@ -89,6 +128,7 @@ function ColorPickerField({ id, label, hint, value, disabled, onChange }: ColorF
 export function AdminSettingsPanel({
   initialSettings,
   canManage,
+  isSuperAdmin = false,
   locale,
   onSaved,
   onLivePreview,
@@ -99,6 +139,28 @@ export function AdminSettingsPanel({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
+
+  // Isolated System / Env / Secrets form state
+  const [sysSnapshot, setSysSnapshot] = useState<SystemConfigSnapshot | null>(null);
+  const [sysLoading, setSysLoading] = useState(false);
+  const [sysSaving, setSysSaving] = useState(false);
+  const [sysAdminEmail, setSysAdminEmail] = useState('');
+  const [sysAdminPassword, setSysAdminPassword] = useState('');
+  const [sysDbPath, setSysDbPath] = useState('./data/taiyaridesk.db');
+  const [sysMailHost, setSysMailHost] = useState('');
+  const [sysMailPort, setSysMailPort] = useState('587');
+  const [sysMailUser, setSysMailUser] = useState('');
+  const [sysMailPass, setSysMailPass] = useState('');
+  const [sysClearMailPass, setSysClearMailPass] = useState(false);
+  const [sysMailFrom, setSysMailFrom] = useState('');
+  const [sysMailFromName, setSysMailFromName] = useState('TaiyariDesk');
+  const [sysRzpEnabled, setSysRzpEnabled] = useState(true);
+  const [sysRzpMode, setSysRzpMode] = useState<'test' | 'live'>('test');
+  const [sysRzpKeyId, setSysRzpKeyId] = useState('');
+  const [sysRzpKeySecret, setSysRzpKeySecret] = useState('');
+  const [sysClearRzpKeySecret, setSysClearRzpKeySecret] = useState(false);
+  const [sysRzpWebhookSecret, setSysRzpWebhookSecret] = useState('');
+  const [sysClearRzpWebhookSecret, setSysClearRzpWebhookSecret] = useState(false);
 
   const onLivePreviewRef = useRef(onLivePreview);
   onLivePreviewRef.current = onLivePreview;
@@ -121,6 +183,97 @@ export function AdminSettingsPanel({
       onLivePreviewRef.current(null);
     };
   }, []);
+
+  const hydrateSystemForm = useCallback((snap: SystemConfigSnapshot) => {
+    setSysSnapshot(snap);
+    setSysAdminEmail(snap.admin.bootstrap_email);
+    setSysAdminPassword('');
+    setSysDbPath(snap.database.path);
+    setSysMailHost(snap.mail.host);
+    setSysMailPort(snap.mail.port);
+    setSysMailUser(snap.mail.username);
+    setSysMailPass('');
+    setSysClearMailPass(false);
+    setSysMailFrom(snap.mail.from_address);
+    setSysMailFromName(snap.mail.from_name || 'TaiyariDesk');
+    setSysRzpEnabled(snap.razorpay.enabled);
+    setSysRzpMode(snap.razorpay.mode);
+    setSysRzpKeyId(snap.razorpay.key_id);
+    setSysRzpKeySecret('');
+    setSysClearRzpKeySecret(false);
+    setSysRzpWebhookSecret('');
+    setSysClearRzpWebhookSecret(false);
+  }, []);
+
+  const loadSystemConfig = useCallback(async () => {
+    if (!canManage) return;
+    setSysLoading(true);
+    try {
+      const snap = await apiRequest<SystemConfigSnapshot>('/api/admin/system-config');
+      hydrateSystemForm(snap);
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Unable to load system environment configuration.');
+    } finally {
+      setSysLoading(false);
+    }
+  }, [canManage, hydrateSystemForm, onFlash]);
+
+  useEffect(() => {
+    if (subTab === 'system' && canManage) {
+      loadSystemConfig();
+    }
+  }, [subTab, canManage, loadSystemConfig]);
+
+  const handleSaveSystemConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManage) return;
+    setSysSaving(true);
+    try {
+      const body: Record<string, unknown> = {
+        mail_host: sysMailHost.trim(),
+        mail_port: sysMailPort.trim(),
+        mail_username: sysMailUser.trim(),
+        mail_from_address: sysMailFrom.trim(),
+        mail_from_name: sysMailFromName.trim(),
+        clear_mail_password: sysClearMailPass,
+        razorpay_enabled: sysRzpEnabled,
+        razorpay_mode: sysRzpMode,
+        razorpay_key_id: sysRzpKeyId.trim(),
+        clear_razorpay_key_secret: sysClearRzpKeySecret,
+        clear_razorpay_webhook_secret: sysClearRzpWebhookSecret,
+      };
+      if (sysMailPass.length > 0) body.mail_password = sysMailPass;
+      if (sysRzpKeySecret.trim().length > 0) body.razorpay_key_secret = sysRzpKeySecret.trim();
+      if (sysRzpWebhookSecret.trim().length > 0) body.razorpay_webhook_secret = sysRzpWebhookSecret.trim();
+
+      if (isSuperAdmin) {
+        if (!sysSnapshot?.admin.env_locked) {
+          if (sysAdminEmail.trim()) body.admin_bootstrap_email = sysAdminEmail.trim();
+          if (sysAdminPassword.length > 0) body.admin_bootstrap_password = sysAdminPassword;
+        }
+        if (!sysSnapshot?.database.env_locked && sysDbPath.trim() && sysDbPath.trim() !== sysSnapshot?.database.path) {
+          body.database_path = sysDbPath.trim();
+        }
+      }
+
+      const res = await apiRequest<{ ok: boolean; config: SystemConfigSnapshot }>('/api/admin/system-config', {
+        method: 'PUT',
+        body,
+      });
+      hydrateSystemForm(res.config);
+      onSaved(initialSettings);
+      onFlash(
+        'ok',
+        locale === 'hi'
+          ? 'सिस्टम एनवायरनमेंट, क्रेडेंशियल, SMTP और Razorpay कुंजियाँ सुरक्षित रूप से सहेजी गईं।'
+          : 'Runtime environment, credentials, database path, SMTP, and Razorpay configuration saved securely.'
+      );
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Failed to save system environment configuration.');
+    } finally {
+      setSysSaving(false);
+    }
+  };
 
   const updateField = <K extends keyof SiteThemeSettings>(key: K, value: SiteThemeSettings[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -235,6 +388,7 @@ export function AdminSettingsPanel({
     { id: 'theme', label: locale === 'hi' ? 'RGB थीम व लेआउट' : 'RGB Theme & Layout', icon: SlidersHorizontal },
     { id: 'brand', label: locale === 'hi' ? 'ब्रांड, संपर्क व SEO' : 'Brand, Contact & SEO', icon: Globe },
     { id: 'smtp', label: locale === 'hi' ? 'ईमेल व SMTP' : 'Email & SMTP', icon: Mail },
+    { id: 'system', label: locale === 'hi' ? 'सिस्टम, Env व सीक्रेट्स' : 'System, Env & Secrets', icon: Server },
   ];
 
   const previewNavAlignClass =
@@ -398,7 +552,8 @@ export function AdminSettingsPanel({
           })}
         </div>
 
-        <form onSubmit={handleSave} className="space-y-6">
+        {subTab !== 'system' && (
+          <form onSubmit={handleSave} className="space-y-6">
           {/* SUB-TAB 1: HEADER & MENU COLORS */}
           {subTab === 'header' && (
             <div className="space-y-6">
@@ -559,6 +714,36 @@ export function AdminSettingsPanel({
                     <span className="block text-xs text-slate-600">Display the Red-Green-Blue hairline above the header and footer.</span>
                   </div>
                 </label>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={draft.show_header_language_switcher === '1'}
+                    onChange={(e) => updateField('show_header_language_switcher', e.target.checked ? '1' : '0')}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                  />
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-900">Header Language Switcher (`EN | हिं`)</span>
+                    <span className="block text-xs text-slate-600">Show or hide the bilingual toggle button inside the header and mobile menu.</span>
+                  </div>
+                </label>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <label htmlFor="set-default_locale" className="block text-xs font-semibold text-slate-800 mb-1.5">
+                    Default Website Language
+                  </label>
+                  <select
+                    id="set-default_locale"
+                    disabled={!canManage}
+                    value={draft.default_locale}
+                    onChange={(e) => updateField('default_locale', e.target.value as 'en' | 'hi')}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="en">English (Default)</option>
+                    <option value="hi">हिन्दी (Hindi)</option>
+                  </select>
+                </div>
               </div>
 
               {/* Announcement Strip Controls */}
@@ -1000,6 +1185,152 @@ export function AdminSettingsPanel({
                   </div>
                 </div>
               </div>
+
+              {/* Frontend Animations, Number Counter, Card Palette & Media Controls */}
+              <div className="pt-4 border-t border-slate-200 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Frontend Animations, Number Counter, Card Palette & Media Controls
+                  </h3>
+                  <p className="text-xs text-slate-500 no-justify">
+                    Control interactive hover motion, page loading bar & entrance animations, fast-forward number count-up, exam/course RGB card palettes, cover images, and section backgrounds across all public pages.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={draft.enable_hover_animations === '1'}
+                      onChange={(e) => updateField('enable_hover_animations', e.target.checked ? '1' : '0')}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-slate-900">Card & Button Hover Animations</span>
+                      <span className="block text-xs text-slate-600">Enable smooth elevation lift, icon zoom, and hover feedback across cards.</span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={draft.enable_page_loading_animation === '1'}
+                      onChange={(e) => updateField('enable_page_loading_animation', e.target.checked ? '1' : '0')}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-slate-900">Page Loading Bar & Entrance</span>
+                      <span className="block text-xs text-slate-600">Show top RGB progress sweep and smooth fade-up reveal on route change.</span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={draft.enable_number_countup === '1'}
+                      onChange={(e) => updateField('enable_number_countup', e.target.checked ? '1' : '0')}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-slate-900">Fast-Forward Number Count-Up</span>
+                      <span className="block text-xs text-slate-600">Animate metrics, course counts, and prices in fast-forward mode on load.</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="set-number_countup_speed" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Number Count-Up Speed
+                    </label>
+                    <select
+                      id="set-number_countup_speed"
+                      disabled={!canManage || draft.enable_number_countup === '0'}
+                      value={draft.number_countup_speed}
+                      onChange={(e) =>
+                        updateField('number_countup_speed', e.target.value as 'fast' | 'normal' | 'cinematic')
+                      }
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg disabled:opacity-50"
+                    >
+                      <option value="fast">Fast (~550ms snappy sweep)</option>
+                      <option value="normal">Normal (~900ms balanced)</option>
+                      <option value="cinematic">Cinematic (~1.4s smooth)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="set-card_palette_mode" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Exam & Course Card Palette
+                    </label>
+                    <select
+                      id="set-card_palette_mode"
+                      disabled={!canManage}
+                      value={draft.card_palette_mode}
+                      onChange={(e) =>
+                        updateField(
+                          'card_palette_mode',
+                          e.target.value as 'rgb_cycle' | 'blue' | 'green' | 'red' | 'neutral'
+                        )
+                      }
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="rgb_cycle">RGB Tricolor Cycle (Red / Green / Blue)</option>
+                      <option value="blue">Unified Royal Blue Accent</option>
+                      <option value="green">Unified Emerald Green Accent</option>
+                      <option value="red">Unified Crimson Red Accent</option>
+                      <option value="neutral">Clean Minimal Neutral</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="set-catalog_bg_image_url" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Section Background Image URL (Optional)
+                    </label>
+                    <input
+                      id="set-catalog_bg_image_url"
+                      type="text"
+                      disabled={!canManage || draft.show_section_bg_image === '0'}
+                      value={draft.catalog_bg_image_url}
+                      onChange={(e) => updateField('catalog_bg_image_url', e.target.value)}
+                      placeholder="/assets/bg_study.jpg or https://..."
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={draft.show_card_images === '1'}
+                      onChange={(e) => updateField('show_card_images', e.target.checked ? '1' : '0')}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-slate-900">Show Exam & Course Cover Images</span>
+                      <span className="block text-xs text-slate-600">Display 16:9 cover photography headers on course, exam, and test cards.</span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={draft.show_section_bg_image === '1'}
+                      onChange={(e) => updateField('show_section_bg_image', e.target.checked ? '1' : '0')}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <div>
+                      <span className="block text-sm font-semibold text-slate-900">Show Catalog Section Background Image</span>
+                      <span className="block text-xs text-slate-600">Enable the soft watermark backdrop on Home, Exams, Courses, and Test Series sections.</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1094,16 +1425,28 @@ export function AdminSettingsPanel({
           {/* SUB-TAB 5: EMAIL & SMTP */}
           {subTab === 'smtp' && (
             <div className="space-y-4">
-              <p className="text-sm text-slate-600">
-                Configure outgoing cPanel or transactional SMTP delivery settings for email verification, invoices, and exam alerts. SMTP host details remain restricted to administrators.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-blue-50/70 border border-blue-200 rounded-xl p-4 text-xs text-blue-900">
+                <p className="no-justify">
+                  Configure SMTP host, port, and sender details below. To enter or rotate sensitive{' '}
+                  <code className="font-mono font-semibold">MAIL_USERNAME</code> and{' '}
+                  <code className="font-mono font-semibold">MAIL_PASSWORD</code> credentials, open the dedicated{' '}
+                  <strong>System, Env &amp; Secrets</strong> tab.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('system')}
+                  className="px-3 py-1.5 font-semibold bg-blue-700 text-white rounded-lg hover:bg-blue-800 cursor-pointer shrink-0"
+                >
+                  Open System, Env &amp; Secrets →
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
                 {(
                   [
-                    ['smtp_host', 'SMTP Host'],
-                    ['smtp_port', 'SMTP Port (e.g. 587 or 465)'],
+                    ['smtp_host', 'SMTP Host (MAIL_HOST)'],
+                    ['smtp_port', 'SMTP Port (MAIL_PORT, e.g. 587 or 465)'],
                     ['smtp_from_name', 'Sender Display Name'],
-                    ['smtp_from_email', 'Sender Email Address'],
+                    ['smtp_from_email', 'Sender Email Address (MAIL_FROM_ADDRESS)'],
                   ] as Array<[keyof SiteThemeSettings, string]>
                 ).map(([key, label]) => (
                   <div key={key}>
@@ -1160,6 +1503,448 @@ export function AdminSettingsPanel({
             </div>
           )}
         </form>
+        )}
+
+        {/* SUB-TAB 6: SYSTEM, ENV & SECRETS (ISOLATED FORM) */}
+        {subTab === 'system' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white rounded-xl p-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <p className="font-semibold text-sm">
+                    Runtime Environment, Credentials &amp; Gateway Secrets
+                  </p>
+                  <p className="text-slate-300 no-justify">
+                    All 13 deployment environment values can be configured directly here. Passwords and secret keys are stored write-only on the server and are never returned back to the browser.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {sysLoading && !sysSnapshot ? (
+              <p className="text-sm text-slate-500">Loading runtime environment configuration...</p>
+            ) : (
+              <form onSubmit={handleSaveSystemConfig} className="space-y-6">
+                {/* 1. Super Admin Credentials */}
+                <div className="border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">1. Super Admin Account Credentials</h3>
+                      <p className="text-xs text-slate-500 no-justify">
+                        Configures <code className="font-mono">ADMIN_BOOTSTRAP_EMAIL</code> and{' '}
+                        <code className="font-mono">ADMIN_BOOTSTRAP_PASSWORD</code>.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-mono">
+                      {!isSuperAdmin && (
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                          Super Admin only
+                        </span>
+                      )}
+                      {sysSnapshot?.admin.env_locked && (
+                        <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
+                          Locked via Server Env
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded font-semibold ${
+                          sysSnapshot?.admin.password_configured
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {sysSnapshot?.admin.password_configured ? 'Password Configured' : 'Not Claimed'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="sys-admin-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                        ADMIN_BOOTSTRAP_EMAIL
+                      </label>
+                      <input
+                        id="sys-admin-email"
+                        type="email"
+                        disabled={!canManage || !isSuperAdmin || Boolean(sysSnapshot?.admin.env_locked)}
+                        value={sysAdminEmail}
+                        onChange={(e) => setSysAdminEmail(e.target.value)}
+                        placeholder="admin@taiyaridesk.in"
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sys-admin-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                        ADMIN_BOOTSTRAP_PASSWORD (Write-Only)
+                      </label>
+                      <input
+                        id="sys-admin-password"
+                        type="password"
+                        autoComplete="new-password"
+                        disabled={!canManage || !isSuperAdmin || Boolean(sysSnapshot?.admin.env_locked)}
+                        value={sysAdminPassword}
+                        onChange={(e) => setSysAdminPassword(e.target.value)}
+                        placeholder={
+                          sysSnapshot?.admin.password_configured
+                            ? '•••••••• (enter new password to rotate)'
+                            : 'Enter strong password (min 8 chars, letter + number)'
+                        }
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. SQLite Database Path */}
+                <div className="border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">2. SQLite Database Storage</h3>
+                      <p className="text-xs text-slate-500 no-justify">
+                        Configures <code className="font-mono">DATABASE_PATH</code> inside the server{' '}
+                        <code className="font-mono">./data/</code> directory.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-mono">
+                      {!isSuperAdmin && (
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                          Super Admin only
+                        </span>
+                      )}
+                      {sysSnapshot?.database.env_locked && (
+                        <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
+                          Locked via Server Env
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                        {Math.round((sysSnapshot?.database.size_bytes || 0) / 1024)} KB active
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                    <div>
+                      <label htmlFor="sys-db-path" className="block text-xs font-semibold text-slate-700 mb-1">
+                        DATABASE_PATH (.db inside ./data/)
+                      </label>
+                      <input
+                        id="sys-db-path"
+                        type="text"
+                        disabled={!canManage || !isSuperAdmin || Boolean(sysSnapshot?.database.env_locked)}
+                        value={sysDbPath}
+                        onChange={(e) => setSysDbPath(e.target.value)}
+                        placeholder="./data/taiyaridesk.db"
+                        className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                      />
+                    </div>
+                    <div className="text-xs text-slate-600 font-mono bg-white border border-slate-200 rounded-lg px-3 py-2 truncate">
+                      Source: {sysSnapshot?.database.source || 'default'} · {sysSnapshot?.database.path || './data/taiyaridesk.db'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Mail / SMTP Configuration */}
+                <div className="border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">3. Outgoing Mail / SMTP Server</h3>
+                      <p className="text-xs text-slate-500 no-justify">
+                        Configures <code className="font-mono">MAIL_HOST</code>,{' '}
+                        <code className="font-mono">MAIL_PORT</code>,{' '}
+                        <code className="font-mono">MAIL_USERNAME</code>,{' '}
+                        <code className="font-mono">MAIL_PASSWORD</code>, and{' '}
+                        <code className="font-mono">MAIL_FROM_ADDRESS</code>.
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${
+                        sysSnapshot?.mail.has_password
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {sysSnapshot?.mail.has_password ? 'SMTP Password Saved' : 'Password Not Set'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label htmlFor="sys-mail-host" className="block text-xs font-semibold text-slate-700 mb-1">
+                        MAIL_HOST
+                      </label>
+                      <input
+                        id="sys-mail-host"
+                        type="text"
+                        disabled={!canManage}
+                        value={sysMailHost}
+                        onChange={(e) => setSysMailHost(e.target.value)}
+                        placeholder="smtp.yourprovider.com"
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sys-mail-port" className="block text-xs font-semibold text-slate-700 mb-1">
+                        MAIL_PORT
+                      </label>
+                      <input
+                        id="sys-mail-port"
+                        type="number"
+                        min={1}
+                        max={65535}
+                        disabled={!canManage}
+                        value={sysMailPort}
+                        onChange={(e) => setSysMailPort(e.target.value)}
+                        placeholder="587"
+                        className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sys-mail-username" className="block text-xs font-semibold text-slate-700 mb-1">
+                        MAIL_USERNAME
+                      </label>
+                      <input
+                        id="sys-mail-username"
+                        type="text"
+                        disabled={!canManage}
+                        value={sysMailUser}
+                        onChange={(e) => setSysMailUser(e.target.value)}
+                        placeholder="apikey or user@domain.com"
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sys-mail-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                        MAIL_PASSWORD (Write-Only)
+                      </label>
+                      <input
+                        id="sys-mail-password"
+                        type="password"
+                        autoComplete="new-password"
+                        disabled={!canManage}
+                        value={sysMailPass}
+                        onChange={(e) => {
+                          setSysMailPass(e.target.value);
+                          if (e.target.value) setSysClearMailPass(false);
+                        }}
+                        placeholder={sysSnapshot?.mail.has_password ? '•••••••• (enter to replace)' : 'Enter SMTP password'}
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                      {sysSnapshot?.mail.has_password && (
+                        <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!canManage}
+                            checked={sysClearMailPass}
+                            onChange={(e) => setSysClearMailPass(e.target.checked)}
+                          />
+                          Clear saved MAIL_PASSWORD
+                        </label>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="sys-mail-from" className="block text-xs font-semibold text-slate-700 mb-1">
+                        MAIL_FROM_ADDRESS
+                      </label>
+                      <input
+                        id="sys-mail-from"
+                        type="email"
+                        disabled={!canManage}
+                        value={sysMailFrom}
+                        onChange={(e) => setSysMailFrom(e.target.value)}
+                        placeholder="noreply@taiyaridesk.in"
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="sys-mail-from-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sender Display Name
+                      </label>
+                      <input
+                        id="sys-mail-from-name"
+                        type="text"
+                        disabled={!canManage}
+                        value={sysMailFromName}
+                        onChange={(e) => setSysMailFromName(e.target.value)}
+                        placeholder="TaiyariDesk"
+                        className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Razorpay Payment Gateway */}
+                <div className="border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 bg-slate-50/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">4. Razorpay Payment Gateway</h3>
+                      <p className="text-xs text-slate-500 no-justify">
+                        Configures <code className="font-mono">RAZORPAY_ENABLED</code>,{' '}
+                        <code className="font-mono">RAZORPAY_MODE</code>,{' '}
+                        <code className="font-mono">RAZORPAY_KEY_ID</code>,{' '}
+                        <code className="font-mono">RAZORPAY_KEY_SECRET</code>, and{' '}
+                        <code className="font-mono">RAZORPAY_WEBHOOK_SECRET</code>.
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${
+                        sysSnapshot?.razorpay.has_real_keys
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}
+                    >
+                      {sysSnapshot?.razorpay.has_real_keys
+                        ? `Real Keys Active (${sysRzpMode.toUpperCase()})`
+                        : 'Sandbox Simulator Mode'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <label className="flex items-center gap-2.5 p-3 rounded-lg border border-slate-200 bg-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={!canManage}
+                        checked={sysRzpEnabled}
+                        onChange={(e) => setSysRzpEnabled(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                      />
+                      <div>
+                        <span className="block text-xs font-bold text-slate-800">RAZORPAY_ENABLED</span>
+                        <span className="block text-[11px] text-slate-500">Enable checkout gateway</span>
+                      </div>
+                    </label>
+
+                    <div>
+                      <label htmlFor="sys-rzp-mode" className="block text-xs font-semibold text-slate-700 mb-1">
+                        RAZORPAY_MODE
+                      </label>
+                      <select
+                        id="sys-rzp-mode"
+                        disabled={!canManage}
+                        value={sysRzpMode}
+                        onChange={(e) => setSysRzpMode(e.target.value as 'test' | 'live')}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      >
+                        <option value="test">test (Sandbox / Simulator)</option>
+                        <option value="live">live (Production)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="sys-rzp-key-id" className="block text-xs font-semibold text-slate-700 mb-1">
+                        RAZORPAY_KEY_ID
+                      </label>
+                      <input
+                        id="sys-rzp-key-id"
+                        type="text"
+                        disabled={!canManage}
+                        value={sysRzpKeyId}
+                        onChange={(e) => setSysRzpKeyId(e.target.value)}
+                        placeholder="rzp_test_... or rzp_live_..."
+                        className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="sys-rzp-key-secret" className="text-xs font-semibold text-slate-700">
+                          RAZORPAY_KEY_SECRET
+                        </label>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {sysSnapshot?.razorpay.has_key_secret ? 'Configured' : 'Not Set'}
+                        </span>
+                      </div>
+                      <input
+                        id="sys-rzp-key-secret"
+                        type="password"
+                        autoComplete="new-password"
+                        disabled={!canManage}
+                        value={sysRzpKeySecret}
+                        onChange={(e) => {
+                          setSysRzpKeySecret(e.target.value);
+                          if (e.target.value) setSysClearRzpKeySecret(false);
+                        }}
+                        placeholder={sysSnapshot?.razorpay.has_key_secret ? '•••••••• (enter to replace)' : 'Enter Key Secret'}
+                        className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                      {sysSnapshot?.razorpay.has_key_secret && (
+                        <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!canManage}
+                            checked={sysClearRzpKeySecret}
+                            onChange={(e) => setSysClearRzpKeySecret(e.target.checked)}
+                          />
+                          Clear saved Key Secret
+                        </label>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="sys-rzp-webhook-secret" className="text-xs font-semibold text-slate-700">
+                          RAZORPAY_WEBHOOK_SECRET
+                        </label>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {sysSnapshot?.razorpay.has_webhook_secret ? 'Configured' : 'Not Set'}
+                        </span>
+                      </div>
+                      <input
+                        id="sys-rzp-webhook-secret"
+                        type="password"
+                        autoComplete="new-password"
+                        disabled={!canManage}
+                        value={sysRzpWebhookSecret}
+                        onChange={(e) => {
+                          setSysRzpWebhookSecret(e.target.value);
+                          if (e.target.value) setSysClearRzpWebhookSecret(false);
+                        }}
+                        placeholder={
+                          sysSnapshot?.razorpay.has_webhook_secret
+                            ? '•••••••• (enter to replace)'
+                            : 'Enter Webhook Secret'
+                        }
+                        className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                      {sysSnapshot?.razorpay.has_webhook_secret && (
+                        <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!canManage}
+                            checked={sysClearRzpWebhookSecret}
+                            onChange={(e) => setSysClearRzpWebhookSecret(e.target.checked)}
+                          />
+                          Clear saved Webhook Secret
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {canManage && (
+                  <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="submit"
+                      disabled={sysSaving}
+                      style={{ backgroundColor: 'var(--brand-primary)' }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>{sysSaving ? 'Saving Environment...' : 'Save Environment & Secrets'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={loadSystemConfig}
+                      className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                      Refresh Status
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

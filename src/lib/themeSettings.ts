@@ -5,6 +5,12 @@ import {
   serializeNavItems,
   type NavIconKey,
 } from './navConfig';
+import {
+  CATALOG_BACKGROUND_IMAGE_URL,
+  setActiveCardPaletteMode,
+  type CardPaletteMode,
+} from './catalogMedia';
+import type { NumberCountupSpeed } from './animatedNumber';
 
 export interface SiteThemeSettings {
   // Brand & Identity
@@ -29,6 +35,8 @@ export interface SiteThemeSettings {
   nav_icon_position: 'left' | 'top';
   nav_layout: 'center' | 'left' | 'right';
   nav_items_json: string;
+  show_header_language_switcher: '1' | '0';
+  default_locale: 'en' | 'hi';
 
   // Announcement Strip
   announcement_enabled: '1' | '0';
@@ -45,6 +53,16 @@ export interface SiteThemeSettings {
   rgb_green_color: string;
   rgb_blue_color: string;
   canvas_bg_color: string;
+
+  // Interactive Motion, Number Counter, Card Palette & Media Controls
+  enable_hover_animations: '1' | '0';
+  enable_page_loading_animation: '1' | '0';
+  enable_number_countup: '1' | '0';
+  number_countup_speed: NumberCountupSpeed;
+  card_palette_mode: CardPaletteMode;
+  show_card_images: '1' | '0';
+  show_section_bg_image: '1' | '0';
+  catalog_bg_image_url: string;
 
   // Footer & Admin Sidebar Styling
   footer_bg_color: string;
@@ -92,6 +110,8 @@ export const DEFAULT_SITE_SETTINGS: SiteThemeSettings = {
   nav_icon_position: 'left',
   nav_layout: 'center',
   nav_items_json: serializeNavItems(DEFAULT_NAV_ITEMS),
+  show_header_language_switcher: '1',
+  default_locale: 'en',
 
   announcement_enabled: '0',
   announcement_text_en: 'New SSC CGL, RRB NTPC & JSSC 2026 Bilingual CBT Mock Tests are now live!',
@@ -106,6 +126,15 @@ export const DEFAULT_SITE_SETTINGS: SiteThemeSettings = {
   rgb_green_color: '#15803d',
   rgb_blue_color: '#1d4ed8',
   canvas_bg_color: '#f8fafc',
+
+  enable_hover_animations: '1',
+  enable_page_loading_animation: '1',
+  enable_number_countup: '1',
+  number_countup_speed: 'fast',
+  card_palette_mode: 'rgb_cycle',
+  show_card_images: '1',
+  show_section_bg_image: '1',
+  catalog_bg_image_url: '',
 
   footer_bg_color: '#020617',
   footer_text_color: '#cbd5e1',
@@ -341,7 +370,26 @@ export function mergeSiteSettings(raw: Record<string, string | undefined> | null
   merged.nav_icon_position = src.nav_icon_position === 'top' ? 'top' : 'left';
   merged.nav_layout = src.nav_layout === 'left' || src.nav_layout === 'right' ? src.nav_layout : 'center';
   merged.nav_items_json = serializeNavItems(sanitizeNavItems(src.nav_items_json));
+  merged.show_header_language_switcher = src.show_header_language_switcher === '0' ? '0' : '1';
+  merged.default_locale = src.default_locale === 'hi' ? 'hi' : 'en';
   merged.announcement_enabled = src.announcement_enabled === '1' ? '1' : '0';
+  merged.enable_hover_animations = src.enable_hover_animations === '0' ? '0' : '1';
+  merged.enable_page_loading_animation = src.enable_page_loading_animation === '0' ? '0' : '1';
+  merged.enable_number_countup = src.enable_number_countup === '0' ? '0' : '1';
+  merged.number_countup_speed =
+    src.number_countup_speed === 'normal' || src.number_countup_speed === 'cinematic'
+      ? src.number_countup_speed
+      : 'fast';
+  merged.card_palette_mode =
+    src.card_palette_mode === 'blue' ||
+    src.card_palette_mode === 'green' ||
+    src.card_palette_mode === 'red' ||
+    src.card_palette_mode === 'neutral'
+      ? src.card_palette_mode
+      : 'rgb_cycle';
+  merged.show_card_images = src.show_card_images === '0' ? '0' : '1';
+  merged.show_section_bg_image = src.show_section_bg_image === '0' ? '0' : '1';
+  merged.catalog_bg_image_url = sanitizeSafeLogoUrl(src.catalog_bg_image_url);
   merged.body_text_align = src.body_text_align === 'left' ? 'left' : 'justify';
   merged.font_scale =
     src.font_scale === 'compact' || src.font_scale === 'comfortable' ? src.font_scale : 'normal';
@@ -426,11 +474,13 @@ export function buildCssVariableMap(settings: SiteThemeSettings): Record<string,
     '--body-text-align': settings.body_text_align,
     '--ui-font-scale': fontPct,
     '--ui-radius': radiusPx,
+    '--catalog-bg-image': `url("${(settings.catalog_bg_image_url || CATALOG_BACKGROUND_IMAGE_URL).replace(/["\\()\r\n]/g, '')}")`,
   };
 }
 
 export function applyThemeToDocument(raw: Record<string, string | undefined>): SiteThemeSettings {
   const settings = mergeSiteSettings(raw);
+  setActiveCardPaletteMode(settings.card_palette_mode);
   if (typeof document === 'undefined') return settings;
 
   const root = document.documentElement;
@@ -441,6 +491,13 @@ export function applyThemeToDocument(raw: Record<string, string | undefined>): S
   root.style.fontSize = vars['--ui-font-scale'];
   root.dataset.bodyAlign = settings.body_text_align;
   root.dataset.uiRadius = settings.ui_radius;
+  root.dataset.hoverAnim = settings.enable_hover_animations;
+  root.dataset.pageAnim = settings.enable_page_loading_animation;
+  root.dataset.numberCountup = settings.enable_number_countup;
+  root.dataset.countupSpeed = settings.number_countup_speed;
+  root.dataset.cardPalette = settings.card_palette_mode;
+  root.dataset.cardImages = settings.show_card_images;
+  root.dataset.sectionBg = settings.show_section_bg_image;
 
   if (settings.website_title) {
     document.title = settings.website_title;

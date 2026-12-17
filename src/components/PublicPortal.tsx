@@ -28,10 +28,8 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
-  CARD_PALETTE,
   getCardPalette,
   resolveCatalogImage,
-  resolveCategoryAccent,
 } from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
 import type { CatalogPreview, Locale, PublicBootstrap } from '../types';
@@ -269,8 +267,8 @@ export function PublicPortal({ bootstrap, locale, onNavigate }: PublicPortalProp
                   >
                     {t(locale, 'allCategories')}
                   </button>
-                  {bootstrap.categories.map((cat) => {
-                    const tabTone = CARD_PALETTE[resolveCategoryAccent(cat.slug)];
+                  {bootstrap.categories.map((cat, cIdx) => {
+                    const tabTone = getCardPalette(cat.slug, cIdx);
                     return (
                       <button
                         key={cat.id}
@@ -291,10 +289,14 @@ export function PublicPortal({ bootstrap, locale, onNavigate }: PublicPortalProp
 
               {/* Exam Cards with Domain Photography, RGB Palette Tint & Complete Current Details */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredPopularExams.map((exam) => {
-                  const imgUrl = resolveCatalogImage({ categorySlug: exam.category_slug, slug: exam.slug });
+                {filteredPopularExams.map((exam, idx) => {
+                  const imgUrl = resolveCatalogImage({
+                    thumbnailUrl: exam.thumbnail_url,
+                    categorySlug: exam.category_slug,
+                    slug: exam.slug,
+                  });
                   const imgKey = `exam-${exam.id}-${imgUrl}`;
-                  const tone = CARD_PALETTE[resolveCategoryAccent(exam.category_slug || exam.slug)];
+                  const tone = getCardPalette(exam.category_slug || exam.slug, idx);
                   return (
                     <article
                       key={exam.id}

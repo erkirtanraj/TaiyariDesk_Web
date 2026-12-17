@@ -125,6 +125,7 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
   const [coursePrice, setCoursePrice] = useState('0');
   const [courseDiscount, setCourseDiscount] = useState('0');
   const [courseLevel, setCourseLevel] = useState('Beginner');
+  const [courseThumbUrl, setCourseThumbUrl] = useState('');
 
   // Instructor assignment form
   const [assignCourseId, setAssignCourseId] = useState('');
@@ -216,12 +217,14 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
           price_inr: Number(coursePrice || 0),
           discount_price_inr: Number(courseDiscount || 0),
           level: courseLevel,
+          thumbnail_url: courseThumbUrl.trim() || null,
           status: 'published',
         },
       });
       setCourseTitleEn('');
       setCourseTitleHi('');
       setCourseShortEn('');
+      setCourseThumbUrl('');
       onFlash('ok', 'Course created and published to the LMS catalog.');
       await loadOverview();
     } catch (err) {
@@ -518,6 +521,14 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
               value={courseShortEn}
               onChange={(e) => setCourseShortEn(e.target.value)}
               placeholder="Short description..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+            <input
+              type="url"
+              aria-label="Course Thumbnail Image URL"
+              value={courseThumbUrl}
+              onChange={(e) => setCourseThumbUrl(e.target.value)}
+              placeholder="Course Cover Image URL (https://... or /assets/... optional)"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
             <div className="grid grid-cols-2 gap-2">
