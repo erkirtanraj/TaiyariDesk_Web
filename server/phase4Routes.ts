@@ -2564,7 +2564,17 @@ export function createPhase4Router() {
         db.exec('ROLLBACK');
         return res.status(404).json({ error: 'Payout request not found.' });
       }
-      const itemTotal = (db.prepare('SELECT COALESCE(SUM(amount_paise), 0) AS total FROM instructor_payout_items WHERE payout_id = ?').get(payoutId) as { total: number }).total;
+      const itemSummary = db.prepare(
+        `SELECT COALESCE(SUM(i.amount_paise), 0) AS total, COUNT(*) AS item_count,
+                SUM(CASE WHEN e.status = 'requested' THEN 1 ELSE 0 END) AS reserved_count
+         FROM instructor_payout_items i INNER JOIN instructor_earnings e ON e.id = i.earning_id
+         WHERE i.payout_id = ?`
+      ).get(payoutId) as { total: number; item_count: number; reserved_count: number };
+      if (itemSummary.item_count <= 0 || itemSummary.reserved_count !== itemSummary.item_count) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Payout contains earnings that are no longer reserved for this request.' });
+      }
+      const itemTotal = itemSummary.total;
       const settlementCheck = validatePayoutSettlement({
         payoutAmountPaise: payout.requested_paise,
         ledgerAmountPaise: itemTotal,
