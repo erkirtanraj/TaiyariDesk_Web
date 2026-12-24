@@ -4,11 +4,11 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import {
   getActiveDatabasePathInfo,
   getDb,
-  logAudit,
   sqliteRateLimitStore,
   switchDatabasePath,
 } from './db.ts';
 import { fireAndForgetSmtpEmail } from './smtpService.ts';
+import { getAsyncDb } from './database/runtime.ts';
 import {
   createPersistentRateLimiter,
   generateOpaqueToken,
@@ -122,26 +122,78 @@ function createSessionForUser(userId: number, req: Request): string {
   return rawToken;
 }
 
-export function resolveBearerUser(req: AuthedRequest): AuthUser | null {
+async function loadUserWithRbacAsync(userId: number): Promise<AuthUser | null> {
+  const db = getAsyncDb();
+  const users = await db.query<{
+    id: number; name: string; email: string; phone: string; preferred_locale: string;
+    status: string; email_verified_at: string | null;
+  }>(
+    `SELECT id, name, email, phone, preferred_locale, status, email_verified_at
+     FROM users WHERE id = ?`,
+    [userId]
+  );
+  const user = users[0];
+  if (!user) return null;
+
+  const rolesRows = await db.query<{ slug: string; name_en: string; name_hi: string }>(
+    `SELECT r.slug, r.name_en, r.name_hi
+     FROM roles r
+     INNER JOIN user_roles ur ON ur.role_id = r.id
+     WHERE ur.user_id = ?`,
+    [userId]
+  );
+  const permRows = await db.query<{ slug: string }>(
+    `SELECT DISTINCT p.slug
+     FROM permissions p
+     INNER JOIN role_permissions rp ON rp.permission_id = p.id
+     INNER JOIN user_roles ur ON ur.role_id = rp.role_id
+     WHERE ur.user_id = ?`,
+    [userId]
+  );
+
+  return {
+    id: user.id, name: user.name, email: user.email, phone: user.phone || '',
+    preferred_locale: user.preferred_locale === 'hi' ? 'hi' : 'en',
+    status: user.status, email_verified_at: user.email_verified_at,
+    roles: rolesRows.map((role) => role.slug), roleLabels: rolesRows,
+    permissions: permRows.map((permission) => permission.slug),
+  };
+}
+
+async function writeAuditLogAsync(params: {
+  actorUserId?: number | null; actorEmail?: string; action: string; entityType: string;
+  entityId?: string | number; details?: string; ipAddress?: string;
+}): Promise<void> {
+  await getAsyncDb().execute(
+    `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      params.actorUserId ?? null, params.actorEmail ?? 'system', params.action,
+      params.entityType, params.entityId !== undefined ? String(params.entityId) : '',
+      params.details ?? '', params.ipAddress ?? '',
+    ]
+  );
+}
+
+export async function resolveBearerUser(req: AuthedRequest): Promise<AuthUser | null> {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) return null;
   const rawToken = authHeader.slice(7).trim();
   if (!rawToken) return null;
   const tokenHash = hashToken(rawToken);
-  const db = getDb();
-  const session = db
-    .prepare(
-      `SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?`
-    )
-    .get(tokenHash) as { user_id: number; expires_at: string } | undefined;
+  const db = getAsyncDb();
+  const sessions = await db.query<{ user_id: number; expires_at: string }>(
+    `SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?`, [tokenHash]
+  );
+  const session = sessions[0];
 
   if (!session) return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
+    await db.execute('DELETE FROM user_sessions WHERE token_hash = ?', [tokenHash]);
     return null;
   }
 
-  const user = loadUserWithRbac(session.user_id);
+  const user = await loadUserWithRbacAsync(session.user_id);
   if (!user || user.status !== 'active') return null;
   req.user = user;
   req.sessionTokenHash = tokenHash;
@@ -149,22 +201,20 @@ export function resolveBearerUser(req: AuthedRequest): AuthUser | null {
 }
 
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = resolveBearerUser(req);
-  if (!user) {
-    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
-  }
-  return next();
+  void resolveBearerUser(req).then((user) => {
+    if (!user) return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return next();
+  }).catch(next);
 }
 
 export function requirePermission(required: string | string[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const user = resolveBearerUser(req);
+    void resolveBearerUser(req).then(async (user) => {
     if (!user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
     if (!hasPermission(user.roles, user.permissions, required)) {
-      const db = getDb();
-      logAudit(db, {
+      await writeAuditLogAsync({
         actorUserId: user.id,
         actorEmail: user.email,
         action: 'authorization.denied',
@@ -178,6 +228,7 @@ export function requirePermission(required: string | string[]) {
       });
     }
     return next();
+    }).catch(next);
   };
 }
 
@@ -301,8 +352,8 @@ export function createApiRouter() {
   // ---------------------------------------------------------------------------
   // AUTHENTICATION & SECURITY ROUTES
   // ---------------------------------------------------------------------------
-  router.get('/auth/status', (req: AuthedRequest, res) => {
-    const user = resolveBearerUser(req);
+  router.get('/auth/status', async (req: AuthedRequest, res) => {
+    const user = await resolveBearerUser(req);
     res.json({
       adminSetupRequired: isAdminSetupRequired(),
       user,
@@ -610,13 +661,13 @@ export function createApiRouter() {
     return res.json({ token, user });
   });
 
-  router.post('/auth/logout', requireAuth, (req: AuthedRequest, res) => {
-    const db = getDb();
+  router.post('/auth/logout', requireAuth, async (req: AuthedRequest, res) => {
+    const db = getAsyncDb();
     if (req.sessionTokenHash) {
-      db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(req.sessionTokenHash);
+      await db.execute('DELETE FROM user_sessions WHERE token_hash = ?', [req.sessionTokenHash]);
     }
     if (req.user) {
-      logAudit(db, {
+      await writeAuditLogAsync({
         actorUserId: req.user.id,
         actorEmail: req.user.email,
         action: 'auth.logout',
