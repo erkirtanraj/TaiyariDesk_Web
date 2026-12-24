@@ -3,10 +3,12 @@ import {
   CreditCard,
   Download,
   Gift,
+  Layers,
   RefreshCcw,
   Settings,
   ShieldCheck,
   Tag,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -51,6 +53,19 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
   const [planAllTests, setPlanAllTests] = useState(true);
   const [planAllPdfs, setPlanAllPdfs] = useState(true);
 
+  // Course + Test Series Combo Bundle form
+  const [availableCourses, setAvailableCourses] = useState<Array<{ id: number; title_en: string; slug: string }>>([]);
+  const [availableSeries, setAvailableSeries] = useState<Array<{ id: number; title_en: string; slug: string }>>([]);
+  const [bundleTitleEn, setBundleTitleEn] = useState('');
+  const [bundleTitleHi, setBundleTitleHi] = useState('');
+  const [bundleDescEn, setBundleDescEn] = useState('');
+  const [bundlePriceInr, setBundlePriceInr] = useState('1499');
+  const [bundleDiscountInr, setBundleDiscountInr] = useState('899');
+  const [bundleValidityDays, setBundleValidityDays] = useState('365');
+  const [bundleCourseIds, setBundleCourseIds] = useState<number[]>([]);
+  const [bundleSeriesIds, setBundleSeriesIds] = useState<number[]>([]);
+  const [bundleFeatured, setBundleFeatured] = useState(true);
+
   // Settings form state
   const [settingsState, setSettingsState] = useState<AdminFinanceOverviewPayload['settings'] | null>(null);
   const [rzpKeySecretInput, setRzpKeySecretInput] = useState('');
@@ -81,6 +96,24 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
   useEffect(() => {
     loadFinance();
   }, [loadFinance]);
+
+  useEffect(() => {
+    if (subTab !== 'plans-coupons') return;
+    apiRequest<{ courses: Array<{ id: number; title_en: string; slug: string }> }>('/api/admin/lms/overview')
+      .then((r) => setAvailableCourses(r.courses || []))
+      .catch(() => {
+        apiRequest<{ courses: Array<{ id: number; title_en: string; slug: string }> }>('/api/public/courses?limit=100')
+          .then((r) => setAvailableCourses(r.courses || []))
+          .catch(() => {});
+      });
+    apiRequest<{ series: Array<{ id: number; title_en: string; slug: string }> }>('/api/admin/test-series')
+      .then((r) => setAvailableSeries(r.series || []))
+      .catch(() => {
+        apiRequest<{ series: Array<{ id: number; title_en: string; slug: string }> }>('/api/public/test-series')
+          .then((r) => setAvailableSeries(r.series || []))
+          .catch(() => {});
+      });
+  }, [subTab]);
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
@@ -161,6 +194,66 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
       await loadFinance();
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not create plan.' });
+    }
+  };
+
+  const handleCreateBundle = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    if (bundleCourseIds.length === 0 && bundleSeriesIds.length === 0) {
+      setFeedback({ type: 'err', text: 'Select at least one course or test series for the combo bundle.' });
+      return;
+    }
+    try {
+      await apiRequest('/api/admin/finance/bundles', {
+        method: 'POST',
+        body: {
+          title_en: bundleTitleEn.trim(),
+          title_hi: bundleTitleHi.trim() || bundleTitleEn.trim(),
+          description_en: bundleDescEn.trim(),
+          description_hi: bundleDescEn.trim(),
+          price_paise: Math.round((Number(bundlePriceInr) || 999) * 100),
+          discount_price_paise: Math.round((Number(bundleDiscountInr) || 0) * 100),
+          validity_days: Number(bundleValidityDays) || 365,
+          course_ids: bundleCourseIds,
+          test_series_ids: bundleSeriesIds,
+          is_active: true,
+          is_featured: bundleFeatured,
+        },
+      });
+      setBundleTitleEn('');
+      setBundleTitleHi('');
+      setBundleDescEn('');
+      setBundleCourseIds([]);
+      setBundleSeriesIds([]);
+      setFeedback({ type: 'ok', text: 'Combo bundle created and published.' });
+      await loadFinance();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not create combo bundle.' });
+    }
+  };
+
+  const handleToggleBundle = async (bundleId: number, currentActive: number) => {
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/finance/bundles/${bundleId}`, {
+        method: 'PUT',
+        body: { is_active: !currentActive },
+      });
+      await loadFinance();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not update combo bundle.' });
+    }
+  };
+
+  const handleDeleteBundle = async (bundleId: number) => {
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/finance/bundles/${bundleId}`, { method: 'DELETE' });
+      setFeedback({ type: 'ok', text: 'Combo bundle deleted.' });
+      await loadFinance();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not delete combo bundle.' });
     }
   };
 
@@ -634,6 +727,170 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
                   </button>
                 </div>
               ))}
+            </div>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-blue-700" />
+              Course + Test Series Combo Bundles ({(data.courseBundles || []).length})
+            </h3>
+            <form onSubmit={handleCreateBundle} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                required
+                aria-label="Combo bundle title English"
+                placeholder="Combo Title (EN)"
+                value={bundleTitleEn}
+                onChange={(e) => setBundleTitleEn(e.target.value)}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                aria-label="Combo bundle title Hindi"
+                placeholder="Combo Title (HI)"
+                value={bundleTitleHi}
+                onChange={(e) => setBundleTitleHi(e.target.value)}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                aria-label="Combo bundle description"
+                placeholder="Short Description"
+                value={bundleDescEn}
+                onChange={(e) => setBundleDescEn(e.target.value)}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                required
+                type="number"
+                aria-label="Combo MRP INR"
+                placeholder="MRP (INR)"
+                value={bundlePriceInr}
+                onChange={(e) => setBundlePriceInr(e.target.value)}
+                className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+              <input
+                type="number"
+                aria-label="Combo Offer Price INR"
+                placeholder="Offer Price (INR)"
+                value={bundleDiscountInr}
+                onChange={(e) => setBundleDiscountInr(e.target.value)}
+                className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+              <input
+                type="number"
+                aria-label="Combo Validity Days"
+                placeholder="Validity Days"
+                value={bundleValidityDays}
+                onChange={(e) => setBundleValidityDays(e.target.value)}
+                className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+
+              <div className="sm:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto">
+                  <p className="font-semibold text-slate-700">Include Courses ({bundleCourseIds.length})</p>
+                  {availableCourses.length === 0 ? (
+                    <p className="text-slate-400">No courses loaded.</p>
+                  ) : (
+                    availableCourses.map((c) => (
+                      <label key={c.id} className="flex items-center gap-2 text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bundleCourseIds.includes(c.id)}
+                          onChange={(e) =>
+                            setBundleCourseIds((prev) =>
+                              e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                            )
+                          }
+                        />
+                        <span className="truncate">{c.title_en}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+
+                <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto">
+                  <p className="font-semibold text-slate-700">Include Test Series ({bundleSeriesIds.length})</p>
+                  {availableSeries.length === 0 ? (
+                    <p className="text-slate-400">No test series loaded.</p>
+                  ) : (
+                    availableSeries.map((s) => (
+                      <label key={s.id} className="flex items-center gap-2 text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bundleSeriesIds.includes(s.id)}
+                          onChange={(e) =>
+                            setBundleSeriesIds((prev) =>
+                              e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
+                            )
+                          }
+                        />
+                        <span className="truncate">{s.title_en}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={bundleFeatured}
+                    onChange={(e) => setBundleFeatured(e.target.checked)}
+                  />
+                  Featured on Storefront
+                </label>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Publish Combo Bundle
+                </button>
+              </div>
+            </form>
+
+            <div className="divide-y divide-slate-100 text-xs pt-2">
+              {(data.courseBundles || []).length === 0 ? (
+                <p className="text-slate-500 py-2">No combo bundles created yet.</p>
+              ) : (
+                (data.courseBundles || []).map((cb) => (
+                  <div key={cb.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {cb.title_en}{' '}
+                        {cb.is_featured ? (
+                          <span className="font-mono text-[10px] uppercase text-blue-700 ml-1">Featured</span>
+                        ) : null}
+                      </p>
+                      <p className="text-slate-500 font-mono">
+                        {cb.validity_days}d · Offer {formatInrFromPaiseUi(cb.discount_price_paise || cb.price_paise)} (MRP{' '}
+                        {formatInrFromPaiseUi(cb.price_paise)}) · {(cb.course_ids || []).length} courses ·{' '}
+                        {(cb.test_series_ids || []).length} series
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBundle(cb.id, cb.is_active)}
+                        className={`px-3 py-1 font-semibold rounded border cursor-pointer ${
+                          cb.is_active
+                            ? 'text-emerald-800 border-emerald-200 bg-emerald-50'
+                            : 'text-slate-600 border-slate-200 bg-slate-50'
+                        }`}
+                      >
+                        {cb.is_active ? 'Active' : 'Hidden'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete combo bundle ${cb.title_en}`}
+                        onClick={() => handleDeleteBundle(cb.id)}
+                        className="p-1.5 text-red-600 hover:text-red-800 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         </div>

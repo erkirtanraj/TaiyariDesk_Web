@@ -11,6 +11,8 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
   - Unified Shopping Cart (Courses, Paid Test Series, Individual Paid Tests, Protected PDFs, Bundles, and Prepaid Exam Passes with manual renewal).
   - Integer-paise financial engine, dynamic Coupons (`TAIYARI15`, `FIRST100`, `PDF50`), GST-ready PDF Invoices (defaulting to `0%` / disabled until admin enables), Referral rewards after first verified paid order ≥ ₹199, optional disabled-by-default Student Wallet ledger, Refund workflows with automatic entitlement revocation, and Admin Revenue & Reconciliation Console with CSV export.
 
+- **Master LMS Upgrade**: Centralized Subject codes/directory, Course Preview modal (`youtube-nocookie.com`, audio/video speed, sample PDF preview), 10 lesson types with drip release & drag-and-drop ordering, capacity & scheduled publishing, reviews, bookmarks, Q&A, announcements, Course+TestSeries Combo Bundles (`course_bundle`), multi-facet Test Series catalog/detail, clean SEO URLs, JSON-LD, and `/sitemap.xml`.
+
 ## Production Laravel 11 + MySQL 8.0 + cPanel Deliverables
 - `deliverables/taiyaridesk-laravel-phase1/` — Phase 1 MySQL schema, cPanel `public_html` adapters, and deployment guide.
 - `deliverables/taiyaridesk-laravel-phase2/` — Phase 2 additive MySQL schema, `ExamScoringService`, and load-test report.
@@ -21,5 +23,5 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
 - Start server: `npm run dev` (Express + Vite + SQLite WAL on port 3000)
 - Run all automated unit & end-to-end API tests:
   ```bash
-  npx --yes tsx --test server/security.test.ts src/lib/i18n.test.ts server/examEngine.test.ts server/lmsEngine.test.ts server/paymentEngine.test.ts server/phase2Api.test.ts server/phase3Api.test.ts server/phase4Api.test.ts
+  npx --yes tsx --test server/*.test.ts src/lib/i18n.test.ts
   ```

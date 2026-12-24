@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
   buildCourseJsonLd,
+  buildExamJsonLd,
+  buildSitemapXml,
+  buildSubjectJsonLd,
+  buildTestSeriesJsonLd,
+  canAcceptNewEnrollment,
   canAccessLesson,
   checkCertificateEligibility,
   clampWatchDeltaSeconds,
@@ -12,6 +17,7 @@ import {
   generateCertificateNumber,
   generateCertificatePdf,
   isEnrollmentAccessible,
+  isScheduledCourseLive,
   resolveSafeVaultPath,
   validateProtectedFileUpload,
 } from './lmsEngine';
@@ -197,4 +203,94 @@ test('certificate eligibility, serial generation, PDF binary, assignment status,
   });
   assert.equal(jsonLd['@type'], 'Course');
   assert.equal((jsonLd.offers as { price: number }).price, 999);
+});
+
+test('drip release lock, enrollment capacity, and scheduled publishing enforce access rules', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const futureDrip = canAccessLesson({
+    lessonIsPreview: 1,
+    lessonIsFree: 1,
+    enrollment: { status: 'active' },
+    isPrivilegedStaff: false,
+    dripReleaseAtIso: '2026-12-15T00:00:00Z',
+    nowMs: now,
+  });
+  assert.equal(futureDrip.allowed, false);
+  assert.equal(futureDrip.reason, 'drip_locked');
+  assert.equal(futureDrip.unlockAt, '2026-12-15T00:00:00Z');
+
+  const staffBypass = canAccessLesson({
+    lessonIsPreview: 0,
+    lessonIsFree: 0,
+    enrollment: null,
+    isPrivilegedStaff: true,
+    dripReleaseAtIso: '2026-12-15T00:00:00Z',
+    nowMs: now,
+  });
+  assert.equal(staffBypass.allowed, true);
+  assert.equal(staffBypass.reason, 'staff');
+
+  const releasedDrip = canAccessLesson({
+    lessonIsPreview: 0,
+    lessonIsFree: 0,
+    enrollment: { status: 'active' },
+    isPrivilegedStaff: false,
+    dripReleaseAtIso: '2026-12-09T00:00:00Z',
+    nowMs: now,
+  });
+  assert.equal(releasedDrip.allowed, true);
+  assert.equal(releasedDrip.reason, 'enrolled');
+
+  assert.equal(canAcceptNewEnrollment(null, 500), true);
+  assert.equal(canAcceptNewEnrollment(0, 500), true);
+  assert.equal(canAcceptNewEnrollment(10, 9), true);
+  assert.equal(canAcceptNewEnrollment(10, 10), false);
+  assert.equal(canAcceptNewEnrollment(10, 12), false);
+
+  assert.equal(isScheduledCourseLive('draft', null, now), false);
+  assert.equal(isScheduledCourseLive('published', null, now), true);
+  assert.equal(isScheduledCourseLive('published', '2026-12-20T00:00:00Z', now), false);
+  assert.equal(isScheduledCourseLive('published', '2026-12-01T00:00:00Z', now), true);
+});
+
+test('TestSeries, Exam, Subject JSON-LD builders and XML sitemap escaping', () => {
+  const tsLd = buildTestSeriesJsonLd({
+    title: 'RRB NTPC Mock Series',
+    description: '20 Full Length CBTs',
+    slug: 'rrb-ntpc-mock-series',
+    isPaid: true,
+    priceInr: 499,
+    discountPriceInr: 299,
+    examName: 'RRB NTPC',
+    siteUrl: 'https://taiyaridesk.in/',
+  });
+  assert.equal(tsLd['@type'], 'Product');
+  assert.equal(tsLd.url, 'https://taiyaridesk.in/test-series/rrb-ntpc-mock-series');
+  assert.equal((tsLd.offers as { price: number }).price, 299);
+
+  const examLd = buildExamJsonLd({
+    title: 'SSC CGL',
+    description: 'Combined Graduate Level',
+    slug: 'ssc-cgl',
+    conductingBody: 'Staff Selection Commission',
+    siteUrl: 'https://taiyaridesk.in',
+  });
+  assert.equal(examLd['@type'], 'WebPage');
+  assert.equal(examLd.url, 'https://taiyaridesk.in/exams/ssc-cgl');
+
+  const subjLd = buildSubjectJsonLd({
+    title: 'Mathematics',
+    description: 'Quantitative Aptitude',
+    slug: 'mathematics',
+    siteUrl: 'https://taiyaridesk.in',
+  });
+  assert.equal(subjLd['@type'], 'CollectionPage');
+  assert.equal(subjLd.url, 'https://taiyaridesk.in/subjects/mathematics');
+
+  const xml = buildSitemapXml([
+    { loc: 'https://taiyaridesk.in/courses?a=1&b=2', lastmod: '2026-12-10', changefreq: 'daily', priority: '0.9' },
+  ]);
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(xml.includes('https://taiyaridesk.in/courses?a=1&amp;b=2'));
+  assert.ok(xml.includes('<priority>0.9</priority>'));
 });

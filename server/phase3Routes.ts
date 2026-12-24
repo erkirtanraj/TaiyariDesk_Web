@@ -5,6 +5,7 @@ import express, { type Response } from 'express';
 import { getDb, logAudit } from './db.ts';
 import {
   buildCourseJsonLd,
+  canAcceptNewEnrollment,
   canAccessLesson,
   checkCertificateEligibility,
   clampWatchDeltaSeconds,
@@ -14,6 +15,7 @@ import {
   generateCertificateNumber,
   generateCertificatePdf,
   isEnrollmentAccessible,
+  isScheduledCourseLive,
   resolveSafeVaultPath,
   validateProtectedFileUpload,
   type LessonProgressRecord,
@@ -307,7 +309,8 @@ function buildCurriculumTree(
     .prepare(
       `SELECT l.id, l.chapter_id, l.course_id, l.slug, l.title_en, l.title_hi, l.lesson_type,
               l.summary_en, l.summary_hi, l.duration_seconds, l.is_preview, l.is_free,
-              l.is_mandatory, l.practice_test_id, l.sort_order, l.status
+              l.is_mandatory, l.allow_download, l.completion_rule, l.drip_release_at,
+              l.practice_test_id, l.sort_order, l.status
        FROM lessons l
        WHERE l.course_id = ? AND l.status = 'published'
        ORDER BY l.sort_order ASC, l.id ASC`
@@ -331,12 +334,14 @@ function buildCurriculumTree(
       lessonIsFree: Number(l.is_free),
       enrollment,
       isPrivilegedStaff: isStaff,
+      dripReleaseAtIso: l.drip_release_at ? String(l.drip_release_at) : null,
     });
     const prog = progressMap.get(Number(l.id));
     const enriched = {
       ...l,
       can_access: access.allowed,
       access_reason: access.reason,
+      unlock_at: access.unlockAt || null,
       progress_status: prog ? String(prog.status) : 'not_started',
       watch_position_seconds: prog ? Number(prog.watch_position_seconds) : 0,
       completion_percent: prog ? Number(prog.completion_percent) : 0,
@@ -417,8 +422,13 @@ export function createPhase3Router() {
     const user = resolveBearerUser(req);
     const category = String(req.query.category || 'all').trim();
     const type = String(req.query.type || 'all').trim();
+    const format = String(req.query.format || 'all').trim();
     const language = String(req.query.language || 'all').trim();
     const level = String(req.query.level || 'all').trim();
+    const subjectSlug = String(req.query.subject || 'all').trim();
+    const sort = String(req.query.sort || 'featured').trim();
+    const priceMin = req.query.price_min !== undefined && req.query.price_min !== '' ? Number(req.query.price_min) : null;
+    const priceMax = req.query.price_max !== undefined && req.query.price_max !== '' ? Number(req.query.price_max) : null;
     const q = String(req.query.q || '').trim().toLowerCase();
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(50, Math.max(1, Number(req.query.limit || 24)));
@@ -427,14 +437,19 @@ export function createPhase3Router() {
     const categories = db
       .prepare(
         `SELECT cc.*,
-                (SELECT COUNT(*) FROM courses c WHERE c.category_id = cc.id AND c.status = 'published') as course_count
+                (SELECT COUNT(*) FROM courses c
+                 WHERE c.category_id = cc.id AND c.status = 'published'
+                   AND (c.scheduled_publish_at IS NULL OR c.scheduled_publish_at <= datetime('now'))) as course_count
          FROM course_categories cc
          WHERE cc.is_active = 1
          ORDER BY cc.sort_order ASC, cc.id ASC`
       )
       .all();
 
-    const where: string[] = ["c.status = 'published'"];
+    const where: string[] = [
+      "c.status = 'published'",
+      "(c.scheduled_publish_at IS NULL OR c.scheduled_publish_at <= datetime('now'))",
+    ];
     const params: Array<string | number> = [];
 
     if (category && category !== 'all') {
@@ -445,6 +460,10 @@ export function createPhase3Router() {
       where.push('c.course_type = ?');
       params.push(type);
     }
+    if (format && format !== 'all') {
+      where.push('c.course_format = ?');
+      params.push(format);
+    }
     if (language && language !== 'all') {
       where.push('c.language = ?');
       params.push(language);
@@ -453,13 +472,37 @@ export function createPhase3Router() {
       where.push('c.level = ?');
       params.push(level);
     }
+    if (subjectSlug && subjectSlug !== 'all') {
+      where.push(
+        `EXISTS (SELECT 1 FROM course_subject_links csl INNER JOIN subjects sx ON sx.id = csl.subject_id WHERE csl.course_id = c.id AND sx.slug = ?)`
+      );
+      params.push(subjectSlug);
+    }
+    if (priceMin !== null && Number.isFinite(priceMin)) {
+      where.push('(CASE WHEN c.course_type = \'free\' THEN 0 WHEN c.discount_price_inr > 0 AND c.discount_price_inr < c.price_inr THEN c.discount_price_inr ELSE c.price_inr END) >= ?');
+      params.push(priceMin);
+    }
+    if (priceMax !== null && Number.isFinite(priceMax)) {
+      where.push('(CASE WHEN c.course_type = \'free\' THEN 0 WHEN c.discount_price_inr > 0 AND c.discount_price_inr < c.price_inr THEN c.discount_price_inr ELSE c.price_inr END) <= ?');
+      params.push(priceMax);
+    }
     if (q) {
       where.push(
-        '(LOWER(c.title_en) LIKE ? OR LOWER(c.title_hi) LIKE ? OR LOWER(c.short_description_en) LIKE ? OR LOWER(cc.name_en) LIKE ?)'
+        '(LOWER(c.title_en) LIKE ? OR LOWER(c.title_hi) LIKE ? OR LOWER(c.short_description_en) LIKE ? OR LOWER(cc.name_en) LIKE ? OR LOWER(c.course_code) LIKE ?)'
       );
       const like = `%${q}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
     }
+
+    const orderMap: Record<string, string> = {
+      featured: 'c.is_featured DESC, c.id ASC',
+      newest: 'c.id DESC',
+      price_low: "(CASE WHEN c.course_type = 'free' THEN 0 WHEN c.discount_price_inr > 0 AND c.discount_price_inr < c.price_inr THEN c.discount_price_inr ELSE c.price_inr END) ASC, c.id ASC",
+      price_high: "(CASE WHEN c.course_type = 'free' THEN 0 WHEN c.discount_price_inr > 0 AND c.discount_price_inr < c.price_inr THEN c.discount_price_inr ELSE c.price_inr END) DESC, c.id ASC",
+      popular: 'enrolled_count DESC, c.is_featured DESC',
+      rating: 'rating_avg DESC, review_count DESC',
+    };
+    const orderBy = orderMap[sort] || orderMap.featured;
 
     const whereSql = where.join(' AND ');
     const total = (
@@ -475,38 +518,52 @@ export function createPhase3Router() {
     const rows = db
       .prepare(
         `SELECT c.*, cc.slug as category_slug, cc.name_en as category_name_en, cc.name_hi as category_name_hi,
-                e.name_en as exam_name_en, e.name_hi as exam_name_hi,
+                e.name_en as exam_name_en, e.name_hi as exam_name_hi, e.slug as exam_slug,
                 COALESCE(u.name, ip.name_en, 'TaiyariDesk Faculty') as instructor_name_en,
                 COALESCE(ip.name_hi, u.name, 'TaiyariDesk संकाय') as instructor_name_hi,
+                (SELECT COUNT(*) FROM course_subjects cs WHERE cs.course_id = c.id) as subject_count,
+                (SELECT COUNT(*) FROM course_modules cm INNER JOIN course_subjects cs ON cs.id = cm.subject_id WHERE cs.course_id = c.id) as module_count,
+                (SELECT COUNT(*) FROM course_chapters ch INNER JOIN course_modules cm ON cm.id = ch.module_id INNER JOIN course_subjects cs ON cs.id = cm.subject_id WHERE cs.course_id = c.id) as chapter_count,
                 (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.status = 'published') as lesson_count,
+                (SELECT COALESCE(SUM(l.duration_seconds), 0) FROM lessons l WHERE l.course_id = c.id AND l.status = 'published') as total_video_seconds,
                 (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.status IN ('active', 'completed')) as enrolled_count,
                 (SELECT COUNT(*) FROM study_materials sm WHERE sm.course_id = c.id AND sm.is_active = 1) as material_count,
-                (SELECT COUNT(*) FROM live_classes lc WHERE lc.course_id = c.id AND lc.status IN ('upcoming', 'live')) as live_class_count
+                (SELECT COUNT(*) FROM live_classes lc WHERE lc.course_id = c.id AND lc.status IN ('upcoming', 'live')) as live_class_count,
+                (SELECT ROUND(AVG(r.rating), 1) FROM course_reviews r WHERE r.course_id = c.id AND r.is_approved = 1) as rating_avg,
+                (SELECT COUNT(*) FROM course_reviews r WHERE r.course_id = c.id AND r.is_approved = 1) as review_count
          FROM courses c
          INNER JOIN course_categories cc ON cc.id = c.category_id
          LEFT JOIN exams e ON e.id = c.exam_id
          LEFT JOIN users u ON u.id = c.instructor_user_id
          LEFT JOIN instructors ip ON ip.id = c.instructor_profile_id
          WHERE ${whereSql}
-         ORDER BY c.is_featured DESC, c.id ASC
+         ORDER BY ${orderBy}
          LIMIT ? OFFSET ?`
       )
       .all(...params, limit, offset) as Array<Record<string, unknown>>;
 
     const enrollmentByCourse = new Map<number, string>();
+    const bookmarkedIds = new Set<number>();
     if (user) {
       const myEnroll = db
         .prepare('SELECT course_id, status FROM course_enrollments WHERE user_id = ?')
         .all(user.id) as Array<{ course_id: number; status: string }>;
       for (const e of myEnroll) enrollmentByCourse.set(e.course_id, e.status);
+      const bms = db
+        .prepare("SELECT item_id FROM student_bookmarks WHERE user_id = ? AND item_type = 'course'")
+        .all(user.id) as Array<{ item_id: number }>;
+      for (const b of bms) bookmarkedIds.add(Number(b.item_id));
     }
 
     const courses = rows.map((r) => ({
       ...r,
+      rating_avg: r.rating_avg ? Number(r.rating_avg) : 4.8,
+      review_count: Number(r.review_count || 0),
       what_you_learn: parseJsonArray(r.what_you_learn_json),
       prerequisites: parseJsonArray(r.prerequisites_json),
       features: parseJsonArray(r.features_json),
       my_enrollment_status: enrollmentByCourse.get(Number(r.id)) || null,
+      is_bookmarked: bookmarkedIds.has(Number(r.id)),
     }));
 
     return res.json({ categories, courses, total, page, limit });
@@ -525,6 +582,14 @@ export function createPhase3Router() {
                 COALESCE(ip.name_hi, u.name, 'TaiyariDesk संकाय') as instructor_name_hi,
                 COALESCE(ip.specialization_en, 'Competitive Exam Faculty') as instructor_specialization_en,
                 COALESCE(ip.experience_years, 8) as instructor_experience_years,
+                COALESCE(ip.qualification, '') as instructor_qualification,
+                COALESCE(ip.avatar_url, '') as instructor_avatar_url,
+                COALESCE(ip.bio_en, '') as instructor_bio_en,
+                (SELECT COUNT(*) FROM course_subjects cs WHERE cs.course_id = c.id) as subject_count,
+                (SELECT COUNT(*) FROM course_modules cm INNER JOIN course_subjects cs ON cs.id = cm.subject_id WHERE cs.course_id = c.id) as module_count,
+                (SELECT COUNT(*) FROM course_chapters ch INNER JOIN course_modules cm ON cm.id = ch.module_id INNER JOIN course_subjects cs ON cs.id = cm.subject_id WHERE cs.course_id = c.id) as chapter_count,
+                (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.status = 'published') as lesson_count,
+                (SELECT COALESCE(SUM(l.duration_seconds), 0) FROM lessons l WHERE l.course_id = c.id AND l.status = 'published') as total_video_seconds,
                 (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.status IN ('active', 'completed')) as enrolled_count
          FROM courses c
          INNER JOIN course_categories cc ON cc.id = c.category_id
@@ -539,7 +604,11 @@ export function createPhase3Router() {
       return res.status(404).json({ error: 'Course not found.' });
     }
     const courseId = Number(course.id);
-    if (course.status !== 'published' && !canManageSpecificCourse(user, courseId)) {
+    const livePublished = isScheduledCourseLive(
+      String(course.status),
+      course.scheduled_publish_at ? String(course.scheduled_publish_at) : null
+    );
+    if (!livePublished && !canManageSpecificCourse(user, courseId)) {
       return res.status(404).json({ error: 'Course not found.' });
     }
 
@@ -596,6 +665,78 @@ export function createPhase3Router() {
           .get(user.id, courseId) as Record<string, unknown> | undefined) || null
       : null;
 
+    const reviews = db
+      .prepare(
+        `SELECT r.id, r.course_id, r.user_id, r.rating, r.title, r.comment, r.created_at, u.name as student_name
+         FROM course_reviews r
+         INNER JOIN users u ON u.id = r.user_id
+         WHERE r.course_id = ? AND r.is_approved = 1
+         ORDER BY r.created_at DESC LIMIT 30`
+      )
+      .all(courseId) as Array<Record<string, unknown>>;
+
+    const ratingSummary = db
+      .prepare(
+        `SELECT ROUND(AVG(rating), 1) as avg_rating, COUNT(*) as count
+         FROM course_reviews WHERE course_id = ? AND is_approved = 1`
+      )
+      .get(courseId) as { avg_rating: number | null; count: number };
+
+    const announcements = db
+      .prepare(
+        `SELECT a.*, u.name as author_name
+         FROM course_announcements a
+         LEFT JOIN users u ON u.id = a.author_user_id
+         WHERE a.course_id = ?
+         ORDER BY a.is_pinned DESC, a.created_at DESC LIMIT 20`
+      )
+      .all(courseId);
+
+    const linkedSubjects = db
+      .prepare(
+        `SELECT s.id, s.slug, s.subject_code, s.name_en, s.name_hi, s.icon_name
+         FROM course_subject_links csl
+         INNER JOIN subjects s ON s.id = csl.subject_id
+         WHERE csl.course_id = ?
+         ORDER BY csl.sort_order ASC, s.name_en ASC`
+      )
+      .all(courseId);
+
+    let offers: Array<Record<string, unknown>> = [];
+    try {
+      offers = db
+        .prepare(
+          `SELECT code, title_en, title_hi, discount_type, discount_value, min_order_paise, max_discount_paise
+           FROM coupons
+           WHERE is_active = 1
+             AND (applicable_product_type = 'all' OR applicable_product_type = 'course')
+             AND (applicable_product_id IS NULL OR applicable_product_id = ?)
+             AND (starts_at IS NULL OR starts_at <= datetime('now'))
+             AND (expires_at IS NULL OR expires_at >= datetime('now'))
+           ORDER BY id ASC LIMIT 5`
+        )
+        .all(courseId) as Array<Record<string, unknown>>;
+    } catch {
+      offers = [];
+    }
+
+    const isBookmarked = user
+      ? Boolean(
+          db
+            .prepare("SELECT 1 as ok FROM student_bookmarks WHERE user_id = ? AND item_type = 'course' AND item_id = ?")
+            .get(user.id, courseId)
+        )
+      : false;
+
+    const myReview = user
+      ? (db
+          .prepare('SELECT * FROM course_reviews WHERE user_id = ? AND course_id = ?')
+          .get(user.id, courseId) as Record<string, unknown> | undefined) || null
+      : null;
+
+    const capacity = course.enrollment_capacity ? Number(course.enrollment_capacity) : null;
+    const isFull = !canAcceptNewEnrollment(capacity, Number(course.enrolled_count || 0));
+
     const siteUrl = process.env.APP_URL || 'https://taiyaridesk.in';
     const jsonLd = buildCourseJsonLd({
       title: String(course.title_en),
@@ -612,6 +753,9 @@ export function createPhase3Router() {
     return res.json({
       course: {
         ...course,
+        rating_avg: ratingSummary?.avg_rating ?? 0,
+        review_count: Number(ratingSummary?.count || 0),
+        is_full: isFull,
         what_you_learn: parseJsonArray(course.what_you_learn_json),
         prerequisites: parseJsonArray(course.prerequisites_json),
         features: parseJsonArray(course.features_json),
@@ -623,6 +767,16 @@ export function createPhase3Router() {
       liveClasses,
       materials,
       certificate,
+      reviews,
+      myReview,
+      ratingSummary: {
+        average: ratingSummary?.avg_rating ?? 0,
+        count: Number(ratingSummary?.count || 0),
+      },
+      announcements,
+      linkedSubjects,
+      offers,
+      isBookmarked,
       seo: {
         canonicalUrl: `${siteUrl.replace(/\/+$/, '')}/courses/${course.slug}`,
         metaTitle: String(course.seo_title || `${course.title_en} | TaiyariDesk`),
@@ -636,6 +790,72 @@ export function createPhase3Router() {
           { label: String(course.title_en), path: `/courses/${course.slug}` },
         ],
       },
+    });
+  });
+
+  // Public Free Preview Lesson Player API — NEVER exposes private URLs or locked paid lessons
+  router.get('/public/courses/:slug/preview/:lessonId', (req: AuthedRequest, res) => {
+    const db = getDb();
+    const slug = String(req.params.slug || '').trim();
+    const lessonId = Number(req.params.lessonId);
+
+    const lesson = db
+      .prepare(
+        `SELECT l.id, l.course_id, l.title_en, l.title_hi, l.lesson_type, l.summary_en, l.summary_hi,
+                l.content_en, l.content_hi, l.notes_en, l.notes_hi, l.duration_seconds,
+                l.is_preview, l.is_free, l.allow_download, l.drip_release_at, l.external_url,
+                c.slug as course_slug, c.title_en as course_title_en, c.title_hi as course_title_hi
+         FROM lessons l
+         INNER JOIN courses c ON c.id = l.course_id
+         WHERE l.id = ? AND c.slug = ? AND l.status = 'published' AND c.status = 'published'`
+      )
+      .get(lessonId, slug) as Record<string, unknown> | undefined;
+
+    if (!lesson) {
+      return res.status(404).json({ error: 'Preview lesson not found.' });
+    }
+
+    const access = canAccessLesson({
+      lessonIsPreview: Number(lesson.is_preview),
+      lessonIsFree: Number(lesson.is_free),
+      enrollment: null,
+      isPrivilegedStaff: false,
+      dripReleaseAtIso: lesson.drip_release_at ? String(lesson.drip_release_at) : null,
+    });
+
+    if (!access.allowed) {
+      return res.status(403).json({
+        error:
+          access.reason === 'drip_locked'
+            ? `This preview lesson unlocks on ${access.unlockAt}.`
+            : 'This lesson is locked. Enroll or purchase the course to unlock full access.',
+        reason: access.reason,
+        unlockAt: access.unlockAt || null,
+      });
+    }
+
+    const video = db
+      .prepare(
+        'SELECT provider, video_url, embed_url, duration_seconds, thumbnail_url, security_note FROM lesson_videos WHERE lesson_id = ?'
+      )
+      .get(lessonId) as Record<string, unknown> | undefined;
+
+    const attachments = db
+      .prepare(
+        `SELECT la.id, la.title_en, la.title_hi, la.material_id, la.external_url,
+                sm.file_name, sm.file_size_bytes
+         FROM lesson_attachments la
+         LEFT JOIN study_materials sm ON sm.id = la.material_id
+         WHERE la.lesson_id = ?
+         ORDER BY la.sort_order ASC, la.id ASC`
+      )
+      .all(lessonId);
+
+    return res.json({
+      lesson,
+      video: video || null,
+      attachments,
+      isPreviewOnly: true,
     });
   });
 
@@ -714,16 +934,49 @@ export function createPhase3Router() {
       return res.status(404).json({ error: 'Published course not found.' });
     }
 
+    if (
+      !isScheduledCourseLive(
+        String(course.status),
+        course.scheduled_publish_at ? String(course.scheduled_publish_at) : null
+      )
+    ) {
+      return res.status(404).json({ error: 'This course is scheduled for future release.' });
+    }
+
     // Security rule: Never activate paid/subscription access from client requests or redirect URLs
     if (course.course_type !== 'free') {
       return res.status(402).json({
         error:
-          'Paid and subscription courses require server-verified payment (Razorpay checkout in Phase 4) or an Administrator enrollment grant. Direct URL/client activation is disabled.',
+          'Paid and subscription courses require server-verified payment (Razorpay checkout) or an Administrator enrollment grant. Direct URL/client activation is disabled.',
         requiresPayment: true,
         price_inr: course.price_inr,
         discount_price_inr: course.discount_price_inr,
       });
     }
+
+    // Check enrollment capacity if configured
+    const existingEnroll = db
+      .prepare('SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?')
+      .get(req.user!.id, courseId);
+    if (!existingEnroll && course.enrollment_capacity) {
+      const currentCount = (
+        db
+          .prepare("SELECT COUNT(*) as c FROM course_enrollments WHERE course_id = ? AND status IN ('active', 'completed')")
+          .get(courseId) as { c: number }
+      ).c;
+      if (!canAcceptNewEnrollment(Number(course.enrollment_capacity), currentCount)) {
+        return res.status(409).json({
+          error: 'This batch has reached its maximum enrollment capacity.',
+          code: 'CAPACITY_FULL',
+        });
+      }
+    }
+
+    const validityDays = course.validity_days ? Number(course.validity_days) : null;
+    const expiresAt =
+      validityDays && validityDays > 0
+        ? new Date(Date.now() + validityDays * 86_400_000).toISOString()
+        : null;
 
     const enrollment = enrollStudentInCourse({
       userId: req.user!.id,
@@ -731,6 +984,7 @@ export function createPhase3Router() {
       enrollmentType: 'free',
       status: 'active',
       amountPaidInr: 0,
+      expiresAt,
     });
     const progress = recomputeCourseProgress(req.user!.id, courseId);
 
@@ -879,6 +1133,76 @@ export function createPhase3Router() {
       (e) => Number(e.completion_percent || 0) >= 100 || e.status === 'completed'
     );
 
+    const bookmarks = db
+      .prepare(
+        `SELECT sb.id, sb.item_type, sb.item_id, sb.created_at,
+                CASE
+                  WHEN sb.item_type = 'course' THEN c.title_en
+                  WHEN sb.item_type = 'test_series' THEN ts.title_en
+                  ELSE ''
+                END as title_en,
+                CASE
+                  WHEN sb.item_type = 'course' THEN c.title_hi
+                  WHEN sb.item_type = 'test_series' THEN ts.title_hi
+                  ELSE ''
+                END as title_hi,
+                CASE
+                  WHEN sb.item_type = 'course' THEN c.slug
+                  WHEN sb.item_type = 'test_series' THEN ts.slug
+                  ELSE ''
+                END as slug,
+                CASE
+                  WHEN sb.item_type = 'course' THEN c.thumbnail_url
+                  WHEN sb.item_type = 'test_series' THEN ts.thumbnail_url
+                  ELSE ''
+                END as thumbnail_url
+         FROM student_bookmarks sb
+         LEFT JOIN courses c ON sb.item_type = 'course' AND c.id = sb.item_id
+         LEFT JOIN test_series ts ON sb.item_type = 'test_series' AND ts.id = sb.item_id
+         WHERE sb.user_id = ?
+         ORDER BY sb.created_at DESC`
+      )
+      .all(userId)
+      .map((row) => ({
+        ...(row as Record<string, unknown>),
+        entity_type: (row as Record<string, unknown>).item_type,
+        entity_id: (row as Record<string, unknown>).item_id,
+      }));
+
+    let announcements: Array<Record<string, unknown>> = [];
+    let incompleteChapters: Array<Record<string, unknown>> = [];
+    if (activeCourseIds.length > 0) {
+      const ph = activeCourseIds.map(() => '?').join(',');
+      announcements = db
+        .prepare(
+          `SELECT a.*, c.title_en as course_title_en, c.title_hi as course_title_hi, c.slug as course_slug
+           FROM course_announcements a
+           INNER JOIN courses c ON c.id = a.course_id
+           WHERE a.course_id IN (${ph})
+           ORDER BY a.is_pinned DESC, a.created_at DESC LIMIT 12`
+        )
+        .all(...activeCourseIds) as Array<Record<string, unknown>>;
+
+      incompleteChapters = db
+        .prepare(
+          `SELECT ch.id as chapter_id, ch.title_en, ch.title_hi, c.id as course_id, c.slug as course_slug,
+                  c.title_en as course_title_en,
+                  COUNT(l.id) as total_lessons,
+                  SUM(CASE WHEN lp.status = 'completed' THEN 1 ELSE 0 END) as completed_lessons
+           FROM course_chapters ch
+           INNER JOIN course_modules m ON m.id = ch.module_id
+           INNER JOIN course_subjects s ON s.id = m.subject_id
+           INNER JOIN courses c ON c.id = s.course_id
+           INNER JOIN lessons l ON l.chapter_id = ch.id AND l.status = 'published'
+           LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id AND lp.user_id = ?
+           WHERE c.id IN (${ph})
+           GROUP BY ch.id
+           HAVING completed_lessons < total_lessons
+           ORDER BY c.id ASC, ch.sort_order ASC LIMIT 6`
+        )
+        .all(userId, ...activeCourseIds) as Array<Record<string, unknown>>;
+    }
+
     return res.json({
       enrolledCourses,
       continueLearning: enrolledCourses.filter((e) => e.status === 'active' && Number(e.completion_percent || 0) < 100),
@@ -888,6 +1212,9 @@ export function createPhase3Router() {
       studyMaterials,
       completedCourses,
       certificates,
+      bookmarks,
+      announcements,
+      incompleteChapters,
       learningStats: {
         activeEnrollments: activeCourseIds.length,
         totalLessonsCompleted,
@@ -936,12 +1263,17 @@ export function createPhase3Router() {
       lessonIsFree: Number(lesson.is_free),
       enrollment,
       isPrivilegedStaff: isStaff,
+      dripReleaseAtIso: lesson.drip_release_at ? String(lesson.drip_release_at) : null,
     });
 
     if (!access.allowed) {
       return res.status(403).json({
-        error: 'Enrollment required to access this lesson.',
-        code: 'ENROLLMENT_REQUIRED',
+        error:
+          access.reason === 'drip_locked'
+            ? `This lesson unlocks on ${access.unlockAt}.`
+            : 'Enrollment required to access this lesson.',
+        code: access.reason === 'drip_locked' ? 'DRIP_LOCKED' : 'ENROLLMENT_REQUIRED',
+        unlockAt: access.unlockAt || null,
         course_slug: lesson.course_slug,
       });
     }
@@ -1005,6 +1337,17 @@ export function createPhase3Router() {
           .get(user.id, lessonId) as Record<string, unknown> | undefined) || null
       : null;
 
+    const questions = db
+      .prepare(
+        `SELECT q.*, u.name as student_name, au.name as answered_by_name
+         FROM course_questions q
+         INNER JOIN users u ON u.id = q.user_id
+         LEFT JOIN users au ON au.id = q.answered_by
+         WHERE q.course_id = ? AND (q.lesson_id = ? OR q.lesson_id IS NULL)
+         ORDER BY q.created_at DESC LIMIT 20`
+      )
+      .all(courseId, lessonId);
+
     // Touch last_accessed_at for signed-in enrolled student without inflating watch seconds
     if (user && isEnrollmentAccessible(enrollment)) {
       db.prepare(
@@ -1024,6 +1367,7 @@ export function createPhase3Router() {
       practiceTest,
       assignment,
       progress,
+      questions,
       accessReason: access.reason,
     });
   });
@@ -1269,9 +1613,27 @@ export function createPhase3Router() {
 
     const isFree = String(material.access_type) === 'free';
     const courseId = material.course_id ? Number(material.course_id) : null;
+    // Sample preview access: allow preview download ONLY when explicitly requested (?preview=1)
+    // AND the PDF is attached to a free-preview lesson (non-preview enrolled PDFs remain strictly locked).
+    const isPreviewSampleAllowed =
+      req.query.preview === '1' &&
+      String(material.access_type) === 'enrolled' &&
+      Boolean(
+        db
+          .prepare(
+            `SELECT 1 as ok
+             FROM lesson_attachments la
+             INNER JOIN lessons l ON l.id = la.lesson_id
+             WHERE la.material_id = ? AND l.status = 'published'
+               AND (l.is_preview = 1 OR l.is_free = 1)
+               AND (l.drip_release_at IS NULL OR l.drip_release_at <= datetime('now'))
+             LIMIT 1`
+          )
+          .get(materialId)
+      );
     let paidEntitlementIdToIncrement: number | undefined;
 
-    if (!isFree) {
+    if (!isFree && !isPreviewSampleAllowed) {
       if (!user) {
         return res.status(401).json({ error: 'Please sign in to access protected study materials.' });
       }
@@ -1570,6 +1932,28 @@ export function createPhase3Router() {
         .prepare('SELECT id, slug, title_en, title_hi FROM tests WHERE is_published = 1 ORDER BY id ASC')
         .all();
 
+      const questions = db
+        .prepare(
+          `SELECT q.*, u.name as student_name, c.title_en as course_title_en, l.title_en as lesson_title_en
+           FROM course_questions q
+           INNER JOIN users u ON u.id = q.user_id
+           INNER JOIN courses c ON c.id = q.course_id
+           LEFT JOIN lessons l ON l.id = q.lesson_id
+           WHERE q.course_id IN (${ph})
+           ORDER BY CASE WHEN q.status = 'open' THEN 0 ELSE 1 END, q.created_at DESC LIMIT 80`
+        )
+        .all(...courseIds);
+
+      const announcements = db
+        .prepare(
+          `SELECT a.*, c.title_en as course_title_en
+           FROM course_announcements a
+           INNER JOIN courses c ON c.id = a.course_id
+           WHERE a.course_id IN (${ph})
+           ORDER BY a.is_pinned DESC, a.created_at DESC LIMIT 50`
+        )
+        .all(...courseIds);
+
       return res.json({
         isGlobalAdmin: globalAdmin,
         assignedCourses,
@@ -1580,6 +1964,8 @@ export function createPhase3Router() {
         materials,
         assignments,
         phase2Tests,
+        questions,
+        announcements,
       });
     }
   );
@@ -1658,6 +2044,184 @@ export function createPhase3Router() {
   // 7. SHARED COURSE CONTENT MANAGEMENT (ADMIN + ASSIGNED INSTRUCTOR)
   // =========================================================================
 
+  // Student Reviews, Bookmarks & Q&A endpoints
+  router.post('/student/courses/:courseId/reviews', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const courseId = Number(req.params.courseId);
+    const course = db.prepare('SELECT id FROM courses WHERE id = ?').get(courseId);
+    if (!course) return res.status(404).json({ error: 'Course not found.' });
+
+    const rating = Math.max(1, Math.min(5, Math.round(Number(req.body?.rating || 5))));
+    const title = String(req.body?.title || '').trim().slice(0, 140);
+    const comment = String(req.body?.comment || '').trim().slice(0, 1200);
+
+    db.prepare(
+      `INSERT INTO course_reviews (course_id, user_id, rating, title, comment, is_approved)
+       VALUES (?, ?, ?, ?, ?, 1)
+       ON CONFLICT(course_id, user_id) DO UPDATE SET
+         rating = excluded.rating, title = excluded.title, comment = excluded.comment, updated_at = datetime('now')`
+    ).run(courseId, req.user!.id, rating, title, comment);
+
+    const review = db
+      .prepare('SELECT * FROM course_reviews WHERE course_id = ? AND user_id = ?')
+      .get(courseId, req.user!.id);
+    return res.status(201).json({ review });
+  });
+
+  router.get('/student/bookmarks', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT * FROM student_bookmarks WHERE user_id = ? ORDER BY created_at DESC')
+      .all(req.user!.id);
+    return res.json({ bookmarks: rows });
+  });
+
+  router.post('/student/bookmarks', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const itemType = String(req.body?.item_type || 'course');
+    const itemId = Number(req.body?.item_id);
+    if (!['course', 'test_series', 'lesson'].includes(itemType) || !itemId) {
+      return res.status(400).json({ error: 'Valid item_type and item_id are required.' });
+    }
+    db.prepare('INSERT OR IGNORE INTO student_bookmarks (user_id, item_type, item_id) VALUES (?, ?, ?)').run(
+      req.user!.id,
+      itemType,
+      itemId
+    );
+    return res.status(201).json({ ok: true, bookmarked: true });
+  });
+
+  router.delete('/student/bookmarks', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const itemType = String(req.query.item_type || req.body?.item_type || 'course');
+    const itemId = Number(req.query.item_id || req.body?.item_id);
+    db.prepare('DELETE FROM student_bookmarks WHERE user_id = ? AND item_type = ? AND item_id = ?').run(
+      req.user!.id,
+      itemType,
+      itemId
+    );
+    return res.json({ ok: true, bookmarked: false });
+  });
+
+  router.get('/courses/:courseId/questions', (req, res) => {
+    const db = getDb();
+    const courseId = Number(req.params.courseId);
+    const questions = db
+      .prepare(
+        `SELECT q.*, u.name as student_name, au.name as answered_by_name, l.title_en as lesson_title_en
+         FROM course_questions q
+         INNER JOIN users u ON u.id = q.user_id
+         LEFT JOIN users au ON au.id = q.answered_by
+         LEFT JOIN lessons l ON l.id = q.lesson_id
+         WHERE q.course_id = ?
+         ORDER BY q.created_at DESC LIMIT 40`
+      )
+      .all(courseId);
+    return res.json({ questions });
+  });
+
+  router.post('/courses/:courseId/questions', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const courseId = Number(req.params.courseId);
+    const course = db.prepare('SELECT id FROM courses WHERE id = ?').get(courseId);
+    if (!course) return res.status(404).json({ error: 'Course not found.' });
+    const qText = String(req.body?.question_text || '').trim();
+    if (qText.length < 6) {
+      return res.status(400).json({ error: 'Please write at least 6 characters for your question.' });
+    }
+    const lessonId = req.body?.lesson_id ? Number(req.body.lesson_id) : null;
+    const ins = db
+      .prepare(
+        'INSERT INTO course_questions (course_id, lesson_id, user_id, question_text, status) VALUES (?, ?, ?, ?, \'open\')'
+      )
+      .run(courseId, lessonId, req.user!.id, qText.slice(0, 1200));
+    const question = db
+      .prepare('SELECT q.*, u.name as student_name FROM course_questions q INNER JOIN users u ON u.id = q.user_id WHERE q.id = ?')
+      .get(Number(ins.lastInsertRowid));
+    return res.status(201).json({ question });
+  });
+
+  router.post(
+    '/lms/questions/:id/reply',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const qRow = db.prepare('SELECT * FROM course_questions WHERE id = ?').get(id) as
+        | { id: number; course_id: number; user_id: number }
+        | undefined;
+      if (!qRow) return res.status(404).json({ error: 'Question not found.' });
+      if (!canManageSpecificCourse(req.user, qRow.course_id)) {
+        return res.status(403).json({ error: 'Access denied for this course question.' });
+      }
+      const answerText = String(req.body?.answer_text || '').trim();
+      if (answerText.length < 2) return res.status(400).json({ error: 'Reply cannot be empty.' });
+      db.prepare(
+        `UPDATE course_questions
+         SET answer_text = ?, answered_by = ?, answered_at = datetime('now'), status = 'answered'
+         WHERE id = ?`
+      ).run(answerText.slice(0, 2000), req.user!.id, id);
+
+      pushNotification(
+        qRow.user_id,
+        'Instructor replied to your course doubt',
+        'शिक्षक ने आपके प्रश्न का उत्तर दिया',
+        answerText.slice(0, 140),
+        answerText.slice(0, 140)
+      );
+      return res.json({ ok: true });
+    }
+  );
+
+  // Course Announcements (Admin + Assigned Instructor)
+  router.post(
+    '/lms/courses/:courseId/announcements',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const courseId = Number(req.params.courseId);
+      if (!canManageSpecificCourse(req.user, courseId)) {
+        return res.status(403).json({ error: 'Access denied for this course.' });
+      }
+      const titleEn = String(req.body?.title_en || '').trim();
+      const bodyEn = String(req.body?.body_en || '').trim();
+      if (!titleEn || !bodyEn) return res.status(400).json({ error: 'Title and announcement body are required.' });
+      const ins = db
+        .prepare(
+          `INSERT INTO course_announcements (course_id, author_user_id, title_en, title_hi, body_en, body_hi, is_pinned)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          courseId,
+          req.user!.id,
+          titleEn.slice(0, 180),
+          String(req.body?.title_hi || titleEn).trim().slice(0, 180),
+          bodyEn.slice(0, 2000),
+          String(req.body?.body_hi || bodyEn).trim().slice(0, 2000),
+          req.body?.is_pinned ? 1 : 0
+        );
+      return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    }
+  );
+
+  router.delete(
+    '/lms/announcements/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db.prepare('SELECT course_id FROM course_announcements WHERE id = ?').get(id) as
+        | { course_id: number }
+        | undefined;
+      if (!row) return res.status(404).json({ error: 'Announcement not found.' });
+      if (!canManageSpecificCourse(req.user, row.course_id)) {
+        return res.status(403).json({ error: 'Access denied.' });
+      }
+      db.prepare('DELETE FROM course_announcements WHERE id = ?').run(id);
+      return res.json({ ok: true });
+    }
+  );
+
   router.post(
     '/lms/courses/:courseId/subjects',
     requirePermission(['lms.instructor', 'courses.manage']),
@@ -1675,12 +2239,50 @@ export function createPhase3Router() {
           m: number;
         }
       ).m;
+      const canonicalId = req.body?.canonical_subject_id ? Number(req.body.canonical_subject_id) : null;
       const ins = db
         .prepare(
-          'INSERT INTO course_subjects (course_id, title_en, title_hi, description_en, description_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+          'INSERT INTO course_subjects (course_id, canonical_subject_id, title_en, title_hi, description_en, description_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
         )
-        .run(courseId, titleEn, titleHi, String(req.body?.description_en || ''), String(req.body?.description_hi || ''), maxOrder + 1);
+        .run(courseId, canonicalId, titleEn, titleHi, String(req.body?.description_en || ''), String(req.body?.description_hi || ''), maxOrder + 1);
+      if (canonicalId) {
+        db.prepare('INSERT OR IGNORE INTO course_subject_links (course_id, subject_id, sort_order) VALUES (?, ?, ?)').run(courseId, canonicalId, maxOrder + 1);
+      }
       return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    }
+  );
+
+  router.put(
+    '/lms/subjects/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db.prepare('SELECT * FROM course_subjects WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ error: 'Subject not found.' });
+      if (!canManageSpecificCourse(req.user, Number(row.course_id))) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare('UPDATE course_subjects SET title_en = ?, title_hi = ?, description_en = ?, description_hi = ? WHERE id = ?').run(
+        String(req.body?.title_en ?? row.title_en).trim(),
+        String(req.body?.title_hi ?? row.title_hi).trim(),
+        String(req.body?.description_en ?? row.description_en ?? ''),
+        String(req.body?.description_hi ?? row.description_hi ?? ''),
+        id
+      );
+      return res.json({ ok: true });
+    }
+  );
+
+  router.delete(
+    '/lms/subjects/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db.prepare('SELECT course_id FROM course_subjects WHERE id = ?').get(id) as { course_id: number } | undefined;
+      if (!row) return res.status(404).json({ error: 'Subject not found.' });
+      if (!canManageSpecificCourse(req.user, row.course_id)) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare('DELETE FROM course_subjects WHERE id = ?').run(id);
+      return res.json({ ok: true });
     }
   );
 
@@ -1707,10 +2309,75 @@ export function createPhase3Router() {
       ).m;
       const ins = db
         .prepare(
-          'INSERT INTO course_modules (subject_id, title_en, title_hi, description_en, description_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+          `INSERT INTO course_modules (
+             subject_id, module_number, title_en, title_hi, description_en, description_hi,
+             thumbnail_url, estimated_minutes, learning_objectives_json, prerequisites_text,
+             is_free_preview, status, sort_order
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(subjectId, titleEn, titleHi, String(req.body?.description_en || ''), String(req.body?.description_hi || ''), maxOrder + 1);
+        .run(
+          subjectId,
+          Number(req.body?.module_number || maxOrder + 1),
+          titleEn,
+          titleHi,
+          String(req.body?.description_en || ''),
+          String(req.body?.description_hi || ''),
+          sanitizeUrl(String(req.body?.thumbnail_url || '')),
+          Math.max(5, Number(req.body?.estimated_minutes || 60)),
+          JSON.stringify(parseJsonArray(req.body?.learning_objectives)),
+          String(req.body?.prerequisites_text || ''),
+          req.body?.is_free_preview ? 1 : 0,
+          ['draft', 'published'].includes(String(req.body?.status)) ? String(req.body.status) : 'published',
+          maxOrder + 1
+        );
       return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    }
+  );
+
+  router.put(
+    '/lms/modules/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db
+        .prepare('SELECT m.*, s.course_id FROM course_modules m INNER JOIN course_subjects s ON s.id = m.subject_id WHERE m.id = ?')
+        .get(id) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ error: 'Module not found.' });
+      if (!canManageSpecificCourse(req.user, Number(row.course_id))) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare(
+        `UPDATE course_modules
+         SET title_en = ?, title_hi = ?, description_en = ?, description_hi = ?,
+             module_number = ?, estimated_minutes = ?, is_free_preview = ?, status = ?
+         WHERE id = ?`
+      ).run(
+        String(req.body?.title_en ?? row.title_en).trim(),
+        String(req.body?.title_hi ?? row.title_hi).trim(),
+        String(req.body?.description_en ?? row.description_en ?? ''),
+        String(req.body?.description_hi ?? row.description_hi ?? ''),
+        Number(req.body?.module_number ?? row.module_number ?? 1),
+        Math.max(5, Number(req.body?.estimated_minutes ?? row.estimated_minutes ?? 60)),
+        req.body?.is_free_preview !== undefined ? (req.body.is_free_preview ? 1 : 0) : Number(row.is_free_preview || 0),
+        ['draft', 'published'].includes(String(req.body?.status)) ? String(req.body.status) : String(row.status || 'published'),
+        id
+      );
+      return res.json({ ok: true });
+    }
+  );
+
+  router.delete(
+    '/lms/modules/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db
+        .prepare('SELECT s.course_id FROM course_modules m INNER JOIN course_subjects s ON s.id = m.subject_id WHERE m.id = ?')
+        .get(id) as { course_id: number } | undefined;
+      if (!row) return res.status(404).json({ error: 'Module not found.' });
+      if (!canManageSpecificCourse(req.user, row.course_id)) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare('DELETE FROM course_modules WHERE id = ?').run(id);
+      return res.json({ ok: true });
     }
   );
 
@@ -1741,10 +2408,83 @@ export function createPhase3Router() {
       ).m;
       const ins = db
         .prepare(
-          'INSERT INTO course_chapters (module_id, title_en, title_hi, description_en, description_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+          `INSERT INTO course_chapters (
+             module_id, chapter_number, title_en, title_hi, description_en, description_hi,
+             thumbnail_url, estimated_minutes, learning_objectives_json, is_free_preview, status, sort_order
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(moduleId, titleEn, titleHi, String(req.body?.description_en || ''), String(req.body?.description_hi || ''), maxOrder + 1);
+        .run(
+          moduleId,
+          Number(req.body?.chapter_number || maxOrder + 1),
+          titleEn,
+          titleHi,
+          String(req.body?.description_en || ''),
+          String(req.body?.description_hi || ''),
+          sanitizeUrl(String(req.body?.thumbnail_url || '')),
+          Math.max(5, Number(req.body?.estimated_minutes || 30)),
+          JSON.stringify(parseJsonArray(req.body?.learning_objectives)),
+          req.body?.is_free_preview ? 1 : 0,
+          ['draft', 'published'].includes(String(req.body?.status)) ? String(req.body.status) : 'published',
+          maxOrder + 1
+        );
       return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    }
+  );
+
+  router.put(
+    '/lms/chapters/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db
+        .prepare(
+          `SELECT ch.*, s.course_id FROM course_chapters ch
+           INNER JOIN course_modules m ON m.id = ch.module_id
+           INNER JOIN course_subjects s ON s.id = m.subject_id
+           WHERE ch.id = ?`
+        )
+        .get(id) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ error: 'Chapter not found.' });
+      if (!canManageSpecificCourse(req.user, Number(row.course_id))) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare(
+        `UPDATE course_chapters
+         SET title_en = ?, title_hi = ?, description_en = ?, description_hi = ?,
+             chapter_number = ?, estimated_minutes = ?, is_free_preview = ?, status = ?
+         WHERE id = ?`
+      ).run(
+        String(req.body?.title_en ?? row.title_en).trim(),
+        String(req.body?.title_hi ?? row.title_hi).trim(),
+        String(req.body?.description_en ?? row.description_en ?? ''),
+        String(req.body?.description_hi ?? row.description_hi ?? ''),
+        Number(req.body?.chapter_number ?? row.chapter_number ?? 1),
+        Math.max(5, Number(req.body?.estimated_minutes ?? row.estimated_minutes ?? 30)),
+        req.body?.is_free_preview !== undefined ? (req.body.is_free_preview ? 1 : 0) : Number(row.is_free_preview || 0),
+        ['draft', 'published'].includes(String(req.body?.status)) ? String(req.body.status) : String(row.status || 'published'),
+        id
+      );
+      return res.json({ ok: true });
+    }
+  );
+
+  router.delete(
+    '/lms/chapters/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db
+        .prepare(
+          `SELECT s.course_id FROM course_chapters ch
+           INNER JOIN course_modules m ON m.id = ch.module_id
+           INNER JOIN course_subjects s ON s.id = m.subject_id
+           WHERE ch.id = ?`
+        )
+        .get(id) as { course_id: number } | undefined;
+      if (!row) return res.status(404).json({ error: 'Chapter not found.' });
+      if (!canManageSpecificCourse(req.user, row.course_id)) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare('DELETE FROM course_chapters WHERE id = ?').run(id);
+      return res.json({ ok: true });
     }
   );
 
@@ -1771,13 +2511,19 @@ export function createPhase3Router() {
       const titleHi = String(req.body?.title_hi || titleEn).trim();
       if (!titleEn) return res.status(400).json({ error: 'Lesson title is required.' });
 
-      const lessonType = String(req.body?.lesson_type || 'video').trim();
+      const allowedTypes = ['video', 'youtube', 'pdf', 'audio', 'text', 'live', 'assignment', 'practice_test', 'external', 'downloadable', 'download'];
+      const lessonType = allowedTypes.includes(String(req.body?.lesson_type)) ? String(req.body.lesson_type) : 'video';
       const slugBase = sanitizeSlug(titleEn) || 'lesson';
       const slug = `${slugBase}-${crypto.randomBytes(2).toString('hex')}`;
       const durationSeconds = Math.max(60, Number(req.body?.duration_seconds || 600));
       const isPreview = req.body?.is_preview ? 1 : 0;
       const isFree = req.body?.is_free ? 1 : 0;
       const isMandatory = req.body?.is_mandatory === false ? 0 : 1;
+      const allowDownload = req.body?.allow_download ? 1 : 0;
+      const completionRule = ['view_or_complete', 'watch_80', 'submit_assignment', 'pass_test'].includes(String(req.body?.completion_rule))
+        ? String(req.body.completion_rule)
+        : 'view_or_complete';
+      const dripReleaseAt = req.body?.drip_release_at ? String(req.body.drip_release_at).trim() : null;
       const practiceTestId = req.body?.practice_test_id ? Number(req.body.practice_test_id) : null;
       const externalUrl = sanitizeUrl(String(req.body?.external_url || req.body?.video_url || ''));
 
@@ -1791,9 +2537,10 @@ export function createPhase3Router() {
         .prepare(
           `INSERT INTO lessons (
             chapter_id, course_id, slug, title_en, title_hi, lesson_type,
-            summary_en, summary_hi, content_en, content_hi, duration_seconds,
-            is_preview, is_free, is_mandatory, practice_test_id, external_url, sort_order, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published')`
+            summary_en, summary_hi, content_en, content_hi, notes_en, notes_hi,
+            duration_seconds, is_preview, is_free, is_mandatory, allow_download,
+            completion_rule, drip_release_at, practice_test_id, external_url, sort_order, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published')`
         )
         .run(
           chapterId,
@@ -1806,17 +2553,22 @@ export function createPhase3Router() {
           String(req.body?.summary_hi || ''),
           String(req.body?.content_en || ''),
           String(req.body?.content_hi || ''),
+          String(req.body?.notes_en || ''),
+          String(req.body?.notes_hi || ''),
           durationSeconds,
           isPreview,
           isFree,
           isMandatory,
+          allowDownload,
+          completionRule,
+          dripReleaseAt,
           practiceTestId,
           externalUrl,
           maxOrder + 1
         );
 
       const lessonId = Number(ins.lastInsertRowid);
-      if ((lessonType === 'video' || lessonType === 'youtube') && externalUrl) {
+      if ((lessonType === 'video' || lessonType === 'youtube' || lessonType === 'audio' || lessonType === 'live') && externalUrl) {
         const embedUrl = extractYouTubeEmbedUrl(externalUrl) || '';
         const provider = embedUrl ? 'youtube' : String(req.body?.video_provider || 'external_url');
         db.prepare(
@@ -1852,6 +2604,94 @@ export function createPhase3Router() {
       }
 
       return res.status(201).json({ id: lessonId, slug });
+    }
+  );
+
+  router.put(
+    '/lms/lessons/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db.prepare('SELECT * FROM lessons WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+      if (!row) return res.status(404).json({ error: 'Lesson not found.' });
+      if (!canManageSpecificCourse(req.user, Number(row.course_id))) return res.status(403).json({ error: 'Access denied.' });
+
+      const titleEn = String(req.body?.title_en ?? row.title_en).trim();
+      const titleHi = String(req.body?.title_hi ?? row.title_hi).trim();
+      const allowedTypes = ['video', 'youtube', 'pdf', 'audio', 'text', 'live', 'assignment', 'practice_test', 'external', 'downloadable', 'download'];
+      const lessonType = allowedTypes.includes(String(req.body?.lesson_type)) ? String(req.body.lesson_type) : String(row.lesson_type);
+      const durationSeconds = Math.max(60, Number(req.body?.duration_seconds ?? row.duration_seconds ?? 600));
+      const isPreview = req.body?.is_preview !== undefined ? (req.body.is_preview ? 1 : 0) : Number(row.is_preview);
+      const isFree = req.body?.is_free !== undefined ? (req.body.is_free ? 1 : 0) : Number(row.is_free);
+      const isMandatory = req.body?.is_mandatory !== undefined ? (req.body.is_mandatory ? 1 : 0) : Number(row.is_mandatory);
+      const allowDownload = req.body?.allow_download !== undefined ? (req.body.allow_download ? 1 : 0) : Number(row.allow_download || 0);
+      const dripReleaseAt =
+        req.body?.drip_release_at !== undefined
+          ? (req.body.drip_release_at ? String(req.body.drip_release_at).trim() : null)
+          : (row.drip_release_at ? String(row.drip_release_at) : null);
+      const externalUrl =
+        req.body?.external_url !== undefined || req.body?.video_url !== undefined
+          ? sanitizeUrl(String(req.body?.external_url ?? req.body?.video_url ?? ''))
+          : String(row.external_url || '');
+
+      db.prepare(
+        `UPDATE lessons
+         SET title_en = ?, title_hi = ?, lesson_type = ?, summary_en = ?, summary_hi = ?,
+             content_en = ?, content_hi = ?, notes_en = ?, notes_hi = ?, duration_seconds = ?,
+             is_preview = ?, is_free = ?, is_mandatory = ?, allow_download = ?,
+             drip_release_at = ?, external_url = ?, practice_test_id = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(
+        titleEn,
+        titleHi,
+        lessonType,
+        String(req.body?.summary_en ?? row.summary_en ?? ''),
+        String(req.body?.summary_hi ?? row.summary_hi ?? ''),
+        String(req.body?.content_en ?? row.content_en ?? ''),
+        String(req.body?.content_hi ?? row.content_hi ?? ''),
+        String(req.body?.notes_en ?? row.notes_en ?? ''),
+        String(req.body?.notes_hi ?? row.notes_hi ?? ''),
+        durationSeconds,
+        isPreview,
+        isFree,
+        isMandatory,
+        allowDownload,
+        dripReleaseAt,
+        externalUrl,
+        req.body?.practice_test_id !== undefined
+          ? (req.body.practice_test_id ? Number(req.body.practice_test_id) : null)
+          : (row.practice_test_id != null ? Number(row.practice_test_id) : null),
+        id
+      );
+
+      if ((lessonType === 'video' || lessonType === 'youtube' || lessonType === 'audio' || lessonType === 'live') && externalUrl) {
+        const embedUrl = extractYouTubeEmbedUrl(externalUrl) || '';
+        const provider = embedUrl ? 'youtube' : 'external_url';
+        db.prepare(
+          `INSERT INTO lesson_videos (lesson_id, provider, video_url, embed_url, duration_seconds, allow_preview)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(lesson_id) DO UPDATE SET
+             provider = excluded.provider, video_url = excluded.video_url, embed_url = excluded.embed_url,
+             duration_seconds = excluded.duration_seconds, allow_preview = excluded.allow_preview`
+        ).run(id, provider, externalUrl, embedUrl, durationSeconds, isPreview);
+      }
+
+      return res.json({ ok: true });
+    }
+  );
+
+  router.delete(
+    '/lms/lessons/:id',
+    requirePermission(['lms.instructor', 'courses.manage']),
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const id = Number(req.params.id);
+      const row = db.prepare('SELECT course_id FROM lessons WHERE id = ?').get(id) as { course_id: number } | undefined;
+      if (!row) return res.status(404).json({ error: 'Lesson not found.' });
+      if (!canManageSpecificCourse(req.user, row.course_id)) return res.status(403).json({ error: 'Access denied.' });
+      db.prepare('DELETE FROM lessons WHERE id = ?').run(id);
+      return res.json({ ok: true });
     }
   );
 
@@ -2256,6 +3096,77 @@ export function createPhase3Router() {
     const lmsSettings: Record<string, string> = {};
     for (const s of lmsSettingsRows) lmsSettings[s.setting_key] = s.setting_value;
 
+    const reviews = db
+      .prepare(
+        `SELECT r.*, u.name as student_name, c.title_en as course_title_en
+         FROM course_reviews r
+         INNER JOIN users u ON u.id = r.user_id
+         INNER JOIN courses c ON c.id = r.course_id
+         ORDER BY r.created_at DESC LIMIT 80`
+      )
+      .all();
+
+    const announcements = db
+      .prepare(
+        `SELECT a.*, c.title_en as course_title_en
+         FROM course_announcements a
+         INNER JOIN courses c ON c.id = a.course_id
+         ORDER BY a.is_pinned DESC, a.created_at DESC LIMIT 60`
+      )
+      .all();
+
+    const canonicalSubjects = db
+      .prepare(
+        `SELECT s.id, s.slug, s.subject_code, s.name_en, s.name_hi, e.name_en as exam_name_en
+         FROM subjects s INNER JOIN exams e ON e.id = s.exam_id
+         WHERE s.is_active = 1 ORDER BY s.name_en ASC`
+      )
+      .all();
+
+    const courseSubjectLinks = db
+      .prepare('SELECT course_id, subject_id FROM course_subject_links')
+      .all() as Array<{ course_id: number; subject_id: number }>;
+
+    const countScalar = (sql: string): number => {
+      try {
+        return Number((db.prepare(sql).get() as { c: number } | undefined)?.c || 0);
+      } catch {
+        return 0;
+      }
+    };
+
+    const summaryKpis = {
+      totalCourses: courses.length,
+      publishedCourses: courses.filter((c) => c.status === 'published').length,
+      draftCourses: courses.filter((c) => c.status === 'draft').length,
+      totalModules: countScalar('SELECT COUNT(*) as c FROM course_modules'),
+      totalChapters: countScalar('SELECT COUNT(*) as c FROM course_chapters'),
+      totalLessons: countScalar('SELECT COUNT(*) as c FROM lessons'),
+      activeEnrollments: countScalar("SELECT COUNT(*) as c FROM course_enrollments WHERE status IN ('active','completed')"),
+      expiredEnrollments: countScalar("SELECT COUNT(*) as c FROM course_enrollments WHERE status = 'expired'"),
+      totalTestSeries: countScalar('SELECT COUNT(*) as c FROM test_series'),
+      totalTests: countScalar('SELECT COUNT(*) as c FROM tests'),
+      totalAttempts: countScalar('SELECT COUNT(*) as c FROM test_attempts'),
+      courseRevenueInr: Math.round(countScalar("SELECT COALESCE(SUM(oi.final_paise), 0) as c FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id WHERE o.status = 'paid' AND oi.product_type IN ('course','course_bundle')") / 100),
+      testSeriesRevenueInr: Math.round(countScalar("SELECT COALESCE(SUM(oi.final_paise), 0) as c FROM order_items oi INNER JOIN orders o ON o.id = oi.order_id WHERE o.status = 'paid' AND oi.product_type IN ('test_series','mock_test')") / 100),
+    };
+
+    const popularCourses = [...courses]
+      .sort((a, b) => Number(b.enrolled_count || 0) - Number(a.enrolled_count || 0))
+      .slice(0, 5)
+      .map((c) => ({ id: c.id, title_en: c.title_en, enrolled_count: c.enrolled_count, status: c.status }));
+
+    let popularTestSeries: Array<Record<string, unknown>> = [];
+    try {
+      popularTestSeries = db
+        .prepare(
+          `SELECT ts.id, ts.title_en, ts.is_paid,
+                  (SELECT COUNT(*) FROM test_attempts ta INNER JOIN tests t ON t.id = ta.test_id WHERE t.test_series_id = ts.id) as attempt_count
+           FROM test_series ts ORDER BY attempt_count DESC LIMIT 5`
+        )
+        .all() as Array<Record<string, unknown>>;
+    } catch { /* ignore */ }
+
     return res.json({
       categories,
       courses,
@@ -2271,6 +3182,13 @@ export function createPhase3Router() {
       certificates,
       phase2Tests,
       lmsSettings,
+      reviews,
+      announcements,
+      canonicalSubjects,
+      courseSubjectLinks,
+      summaryKpis,
+      popularCourses,
+      popularTestSeries,
     });
   });
 
@@ -2311,32 +3229,43 @@ export function createPhase3Router() {
     const courseType = ['free', 'paid', 'subscription'].includes(String(req.body?.course_type))
       ? String(req.body.course_type)
       : 'free';
+    const courseFormat = ['free', 'paid', 'premium', 'subscription', 'exam_specific', 'foundation', 'crash', 'recorded', 'live', 'hybrid', 'practice'].includes(String(req.body?.course_format))
+      ? String(req.body.course_format)
+      : (courseType === 'free' ? 'recorded' : 'hybrid');
     const priceInr = courseType === 'free' ? 0 : Math.max(0, Number(req.body?.price_inr || 0));
     const discountInr = courseType === 'free' ? 0 : Math.max(0, Number(req.body?.discount_price_inr || 0));
-    const status = ['draft', 'published', 'archived'].includes(String(req.body?.status))
+    const status = ['draft', 'published', 'unpublished', 'archived'].includes(String(req.body?.status))
       ? String(req.body.status)
       : 'published';
 
-    const rawThumb = String(req.body?.thumbnail_url || '').trim();
-    const thumbnailUrl = rawThumb && (rawThumb.startsWith('/') || /^https?:\/\//i.test(rawThumb)) ? rawThumb.slice(0, 400) : '';
+    const sanitizeImg = (val: unknown) => {
+      const s = String(val || '').trim();
+      return s && (s.startsWith('/') || /^https?:\/\//i.test(s)) ? s.slice(0, 400) : '';
+    };
+    const thumbnailUrl = sanitizeImg(req.body?.thumbnail_url);
+    const bannerUrl = sanitizeImg(req.body?.banner_url);
+    const validityDays = req.body?.validity_days ? Math.max(1, Number(req.body.validity_days)) : null;
+    const enrollmentCapacity = req.body?.enrollment_capacity ? Math.max(1, Number(req.body.enrollment_capacity)) : null;
+    const scheduledPublishAt = req.body?.scheduled_publish_at ? String(req.body.scheduled_publish_at).trim() : null;
 
     const ins = db
       .prepare(
         `INSERT INTO courses (
           category_id, exam_id, instructor_user_id, slug, course_code,
           title_en, title_hi, short_description_en, short_description_hi,
-          description_en, description_hi, course_type, price_inr, discount_price_inr,
-          duration_label, language, level, what_you_learn_json, prerequisites_json, features_json,
+          description_en, description_hi, course_type, course_format, price_inr, discount_price_inr,
+          duration_label, validity_days, enrollment_capacity, scheduled_publish_at,
+          language, level, what_you_learn_json, prerequisites_json, features_json,
           starts_at, ends_at, status, is_featured, certificate_enabled, min_completion_percent,
-          thumbnail_url, seo_title, seo_description, seo_keywords
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          thumbnail_url, banner_url, seo_title, seo_description, seo_keywords
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         categoryId,
         req.body?.exam_id ? Number(req.body.exam_id) : null,
         req.body?.instructor_user_id ? Number(req.body.instructor_user_id) : null,
         slug,
-        String(req.body?.course_code || 'TDLMS').toUpperCase().slice(0, 8),
+        String(req.body?.course_code || 'TDLMS').toUpperCase().slice(0, 12),
         titleEn,
         titleHi,
         String(req.body?.short_description_en || ''),
@@ -2344,9 +3273,13 @@ export function createPhase3Router() {
         String(req.body?.description_en || ''),
         String(req.body?.description_hi || ''),
         courseType,
+        courseFormat,
         priceInr,
         discountInr,
         String(req.body?.duration_label || '12 Weeks'),
+        validityDays,
+        enrollmentCapacity,
+        scheduledPublishAt,
         String(req.body?.language || 'bilingual'),
         String(req.body?.level || 'Beginner'),
         JSON.stringify(parseJsonArray(req.body?.what_you_learn)),
@@ -2359,6 +3292,7 @@ export function createPhase3Router() {
         req.body?.certificate_enabled === false ? 0 : 1,
         Math.min(100, Math.max(10, Number(req.body?.min_completion_percent || 100))),
         thumbnailUrl,
+        bannerUrl,
         String(req.body?.seo_title || `${titleEn} | TaiyariDesk`),
         String(req.body?.seo_description || req.body?.short_description_en || ''),
         String(req.body?.seo_keywords || '')
@@ -2369,6 +3303,12 @@ export function createPhase3Router() {
       db.prepare(
         'INSERT OR IGNORE INTO instructor_course_assignments (course_id, user_id, assigned_by) VALUES (?, ?, ?)'
       ).run(courseId, Number(req.body.instructor_user_id), req.user!.id);
+    }
+    if (Array.isArray(req.body?.subject_ids)) {
+      const insLink = db.prepare('INSERT OR IGNORE INTO course_subject_links (course_id, subject_id, sort_order) VALUES (?, ?, ?)');
+      req.body.subject_ids.forEach((sid: unknown, idx: number) => {
+        if (Number(sid) > 0) insLink.run(courseId, Number(sid), idx + 1);
+      });
     }
 
     logAudit(db, {
@@ -2390,31 +3330,332 @@ export function createPhase3Router() {
     const existing = db.prepare('SELECT * FROM courses WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     if (!existing) return res.status(404).json({ error: 'Course not found.' });
 
-    const status = ['draft', 'published', 'archived'].includes(String(req.body?.status))
+    const sanitizeImg = (val: unknown, fallback: string) => {
+      if (val === undefined) return fallback;
+      const s = String(val || '').trim();
+      return s && (s.startsWith('/') || /^https?:\/\//i.test(s)) ? s.slice(0, 400) : '';
+    };
+
+    const status = ['draft', 'published', 'unpublished', 'archived'].includes(String(req.body?.status))
       ? String(req.body.status)
       : String(existing.status);
+    const courseType = ['free', 'paid', 'subscription'].includes(String(req.body?.course_type))
+      ? String(req.body.course_type)
+      : String(existing.course_type);
+    const courseFormat = ['free', 'paid', 'premium', 'subscription', 'exam_specific', 'foundation', 'crash', 'recorded', 'live', 'hybrid', 'practice'].includes(String(req.body?.course_format))
+      ? String(req.body.course_format)
+      : String(existing.course_format || 'recorded');
     const isFeatured = req.body?.is_featured !== undefined ? (req.body.is_featured ? 1 : 0) : Number(existing.is_featured);
-    let nextThumb = String(existing.thumbnail_url || '');
-    if (req.body?.thumbnail_url !== undefined) {
-      const rawThumb = String(req.body.thumbnail_url || '').trim();
-      nextThumb = rawThumb && (rawThumb.startsWith('/') || /^https?:\/\//i.test(rawThumb)) ? rawThumb.slice(0, 400) : '';
-    }
+    const nextThumb = sanitizeImg(req.body?.thumbnail_url, String(existing.thumbnail_url || ''));
+    const nextBanner = sanitizeImg(req.body?.banner_url, String(existing.banner_url || ''));
 
     db.prepare(
       `UPDATE courses
-       SET title_en = ?, title_hi = ?, status = ?, is_featured = ?,
-           price_inr = ?, discount_price_inr = ?, thumbnail_url = ?, updated_at = datetime('now')
+       SET category_id = ?, exam_id = ?, instructor_user_id = ?, course_code = ?,
+           title_en = ?, title_hi = ?, short_description_en = ?, short_description_hi = ?,
+           description_en = ?, description_hi = ?, course_type = ?, course_format = ?,
+           price_inr = ?, discount_price_inr = ?, duration_label = ?,
+           validity_days = ?, enrollment_capacity = ?, scheduled_publish_at = ?,
+           language = ?, level = ?, what_you_learn_json = ?, prerequisites_json = ?, features_json = ?,
+           status = ?, is_featured = ?, certificate_enabled = ?, min_completion_percent = ?,
+           thumbnail_url = ?, banner_url = ?, seo_title = ?, seo_description = ?, seo_keywords = ?,
+           updated_at = datetime('now')
        WHERE id = ?`
     ).run(
-      String(req.body?.title_en || existing.title_en),
-      String(req.body?.title_hi || existing.title_hi),
+      req.body?.category_id !== undefined ? Number(req.body.category_id) : Number(existing.category_id),
+      req.body?.exam_id !== undefined ? (req.body.exam_id ? Number(req.body.exam_id) : null) : (existing.exam_id != null ? Number(existing.exam_id) : null),
+      req.body?.instructor_user_id !== undefined ? (req.body.instructor_user_id ? Number(req.body.instructor_user_id) : null) : (existing.instructor_user_id != null ? Number(existing.instructor_user_id) : null),
+      String(req.body?.course_code ?? existing.course_code ?? 'TDLMS').toUpperCase().slice(0, 12),
+      String(req.body?.title_en ?? existing.title_en).trim(),
+      String(req.body?.title_hi ?? existing.title_hi).trim(),
+      String(req.body?.short_description_en ?? existing.short_description_en ?? ''),
+      String(req.body?.short_description_hi ?? existing.short_description_hi ?? ''),
+      String(req.body?.description_en ?? existing.description_en ?? ''),
+      String(req.body?.description_hi ?? existing.description_hi ?? ''),
+      courseType,
+      courseFormat,
+      req.body?.price_inr !== undefined ? Math.max(0, Number(req.body.price_inr)) : Number(existing.price_inr),
+      req.body?.discount_price_inr !== undefined ? Math.max(0, Number(req.body.discount_price_inr)) : Number(existing.discount_price_inr),
+      String(req.body?.duration_label ?? existing.duration_label ?? '12 Weeks'),
+      req.body?.validity_days !== undefined ? (req.body.validity_days ? Math.max(1, Number(req.body.validity_days)) : null) : (existing.validity_days != null ? Number(existing.validity_days) : null),
+      req.body?.enrollment_capacity !== undefined ? (req.body.enrollment_capacity ? Math.max(1, Number(req.body.enrollment_capacity)) : null) : (existing.enrollment_capacity != null ? Number(existing.enrollment_capacity) : null),
+      req.body?.scheduled_publish_at !== undefined ? (req.body.scheduled_publish_at ? String(req.body.scheduled_publish_at) : null) : (existing.scheduled_publish_at != null ? String(existing.scheduled_publish_at) : null),
+      String(req.body?.language ?? existing.language ?? 'bilingual'),
+      String(req.body?.level ?? existing.level ?? 'Beginner'),
+      req.body?.what_you_learn !== undefined ? JSON.stringify(parseJsonArray(req.body.what_you_learn)) : String(existing.what_you_learn_json || '[]'),
+      req.body?.prerequisites !== undefined ? JSON.stringify(parseJsonArray(req.body.prerequisites)) : String(existing.prerequisites_json || '[]'),
+      req.body?.features !== undefined ? JSON.stringify(parseJsonArray(req.body.features)) : String(existing.features_json || '[]'),
       status,
       isFeatured,
-      req.body?.price_inr !== undefined ? Number(req.body.price_inr) : Number(existing.price_inr),
-      req.body?.discount_price_inr !== undefined ? Number(req.body.discount_price_inr) : Number(existing.discount_price_inr),
+      req.body?.certificate_enabled !== undefined ? (req.body.certificate_enabled ? 1 : 0) : Number(existing.certificate_enabled),
+      req.body?.min_completion_percent !== undefined ? Math.min(100, Math.max(10, Number(req.body.min_completion_percent))) : Number(existing.min_completion_percent || 100),
       nextThumb,
+      nextBanner,
+      String(req.body?.seo_title ?? existing.seo_title ?? ''),
+      String(req.body?.seo_description ?? existing.seo_description ?? ''),
+      String(req.body?.seo_keywords ?? existing.seo_keywords ?? ''),
       id
     );
+
+    if (Array.isArray(req.body?.subject_ids)) {
+      db.prepare('DELETE FROM course_subject_links WHERE course_id = ?').run(id);
+      const insLink = db.prepare('INSERT OR IGNORE INTO course_subject_links (course_id, subject_id, sort_order) VALUES (?, ?, ?)');
+      req.body.subject_ids.forEach((sid: unknown, idx: number) => {
+        if (Number(sid) > 0) insLink.run(id, Number(sid), idx + 1);
+      });
+    }
+
+    if (req.body?.instructor_user_id) {
+      db.prepare('INSERT OR IGNORE INTO instructor_course_assignments (course_id, user_id, assigned_by) VALUES (?, ?, ?)').run(
+        id,
+        Number(req.body.instructor_user_id),
+        req.user!.id
+      );
+    }
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'lms.course.updated',
+      entityType: 'course',
+      entityId: id,
+      details: `Updated status=${status}, type=${courseType}`,
+      ipAddress: getClientIp(req),
+    });
+
+    return res.json({ ok: true });
+  });
+
+  // Duplicate course with full 5-level curriculum structure
+  router.post('/admin/lms/courses/:id/duplicate', requireGlobalLmsAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const srcId = Number(req.params.id);
+    const src = db.prepare('SELECT * FROM courses WHERE id = ?').get(srcId) as Record<string, unknown> | undefined;
+    if (!src) return res.status(404).json({ error: 'Course not found.' });
+
+    const newSlug = `${String(src.slug)}-copy-${crypto.randomBytes(2).toString('hex')}`;
+    const newCode = `${String(src.course_code || 'TD')}CP`.slice(0, 12);
+
+    db.exec('BEGIN');
+    try {
+      const ins = db
+        .prepare(
+          `INSERT INTO courses (
+            category_id, exam_id, instructor_profile_id, instructor_user_id, slug, course_code,
+            title_en, title_hi, short_description_en, short_description_hi, description_en, description_hi,
+            thumbnail_url, banner_url, course_type, course_format, price_inr, discount_price_inr,
+            duration_label, validity_days, enrollment_capacity, language, level,
+            what_you_learn_json, prerequisites_json, features_json, status, is_featured,
+            certificate_enabled, min_completion_percent, seo_title, seo_description, seo_keywords
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          Number(src.category_id),
+          src.exam_id != null ? Number(src.exam_id) : null,
+          src.instructor_profile_id != null ? Number(src.instructor_profile_id) : null,
+          src.instructor_user_id != null ? Number(src.instructor_user_id) : null,
+          newSlug,
+          newCode,
+          `${String(src.title_en)} (Copy)`,
+          `${String(src.title_hi)} (प्रति)`,
+          String(src.short_description_en || ''),
+          String(src.short_description_hi || ''),
+          String(src.description_en || ''),
+          String(src.description_hi || ''),
+          String(src.thumbnail_url || ''),
+          String(src.banner_url || ''),
+          String(src.course_type || 'paid'),
+          String(src.course_format || 'recorded'),
+          Number(src.price_inr ?? 0),
+          Number(src.discount_price_inr ?? 0),
+          String(src.duration_label || ''),
+          Number(src.validity_days ?? 365),
+          src.enrollment_capacity != null ? Number(src.enrollment_capacity) : null,
+          String(src.language || 'bilingual'),
+          String(src.level || 'beginner'),
+          String(src.what_you_learn_json || '[]'),
+          String(src.prerequisites_json || '[]'),
+          String(src.features_json || '[]'),
+          Number(src.certificate_enabled ?? 1),
+          Number(src.min_completion_percent ?? 100),
+          String(src.seo_title || ''),
+          String(src.seo_description || ''),
+          String(src.seo_keywords || '')
+        );
+      const newCourseId = Number(ins.lastInsertRowid);
+
+      const subjects = db.prepare('SELECT * FROM course_subjects WHERE course_id = ? ORDER BY sort_order ASC').all(srcId) as Array<Record<string, unknown>>;
+      for (const s of subjects) {
+        const sRes = db.prepare('INSERT INTO course_subjects (course_id, canonical_subject_id, title_en, title_hi, description_en, description_hi, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+          newCourseId,
+          s.canonical_subject_id != null ? Number(s.canonical_subject_id) : null,
+          String(s.title_en || ''),
+          String(s.title_hi || ''),
+          String(s.description_en || ''),
+          String(s.description_hi || ''),
+          Number(s.sort_order ?? 0)
+        );
+        const newSubjId = Number(sRes.lastInsertRowid);
+        const mods = db.prepare('SELECT * FROM course_modules WHERE subject_id = ? ORDER BY sort_order ASC').all(Number(s.id)) as Array<Record<string, unknown>>;
+        for (const m of mods) {
+          const mRes = db.prepare('INSERT INTO course_modules (subject_id, module_number, title_en, title_hi, description_en, description_hi, thumbnail_url, estimated_minutes, learning_objectives_json, prerequisites_text, is_free_preview, status, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+            newSubjId,
+            Number(m.module_number || 1),
+            String(m.title_en || ''),
+            String(m.title_hi || ''),
+            String(m.description_en || ''),
+            String(m.description_hi || ''),
+            String(m.thumbnail_url || ''),
+            Number(m.estimated_minutes || 60),
+            String(m.learning_objectives_json || '[]'),
+            String(m.prerequisites_text || ''),
+            Number(m.is_free_preview || 0),
+            String(m.status || 'published'),
+            Number(m.sort_order ?? 0)
+          );
+          const newModId = Number(mRes.lastInsertRowid);
+          const chaps = db.prepare('SELECT * FROM course_chapters WHERE module_id = ? ORDER BY sort_order ASC').all(Number(m.id)) as Array<Record<string, unknown>>;
+          for (const ch of chaps) {
+            const chRes = db.prepare('INSERT INTO course_chapters (module_id, chapter_number, title_en, title_hi, description_en, description_hi, thumbnail_url, estimated_minutes, learning_objectives_json, is_free_preview, status, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+              newModId,
+              Number(ch.chapter_number || 1),
+              String(ch.title_en || ''),
+              String(ch.title_hi || ''),
+              String(ch.description_en || ''),
+              String(ch.description_hi || ''),
+              String(ch.thumbnail_url || ''),
+              Number(ch.estimated_minutes || 30),
+              String(ch.learning_objectives_json || '[]'),
+              Number(ch.is_free_preview || 0),
+              String(ch.status || 'published'),
+              Number(ch.sort_order ?? 0)
+            );
+            const newChapId = Number(chRes.lastInsertRowid);
+            const lessons = db.prepare('SELECT * FROM lessons WHERE chapter_id = ? ORDER BY sort_order ASC').all(Number(ch.id)) as Array<Record<string, unknown>>;
+            for (const l of lessons) {
+              const lSlug = `${String(l.slug)}-${crypto.randomBytes(2).toString('hex')}`;
+              const lRes = db.prepare(
+                `INSERT INTO lessons (chapter_id, course_id, slug, title_en, title_hi, lesson_type, summary_en, summary_hi, content_en, content_hi, notes_en, notes_hi, duration_seconds, is_preview, is_free, is_mandatory, allow_download, completion_rule, practice_test_id, external_url, sort_order, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              ).run(
+                newChapId,
+                newCourseId,
+                lSlug,
+                String(l.title_en || ''),
+                String(l.title_hi || ''),
+                String(l.lesson_type || 'text'),
+                String(l.summary_en || ''),
+                String(l.summary_hi || ''),
+                String(l.content_en || ''),
+                String(l.content_hi || ''),
+                String(l.notes_en || ''),
+                String(l.notes_hi || ''),
+                Number(l.duration_seconds ?? 0),
+                Number(l.is_preview ?? 0),
+                Number(l.is_free ?? 0),
+                Number(l.is_mandatory ?? 1),
+                Number(l.allow_download || 0),
+                String(l.completion_rule || 'view_or_complete'),
+                l.practice_test_id != null ? Number(l.practice_test_id) : null,
+                String(l.external_url || ''),
+                Number(l.sort_order ?? 0),
+                String(l.status || 'published')
+              );
+              const vid = db.prepare('SELECT * FROM lesson_videos WHERE lesson_id = ?').get(Number(l.id)) as Record<string, unknown> | undefined;
+              if (vid) {
+                db.prepare('INSERT INTO lesson_videos (lesson_id, provider, video_url, embed_url, duration_seconds, thumbnail_url, allow_preview) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+                  Number(lRes.lastInsertRowid),
+                  String(vid.provider || 'youtube'),
+                  String(vid.video_url || ''),
+                  String(vid.embed_url || ''),
+                  Number(vid.duration_seconds ?? 0),
+                  String(vid.thumbnail_url || ''),
+                  Number(vid.allow_preview || 0)
+                );
+              }
+            }
+          }
+        }
+      }
+      db.exec('COMMIT');
+      return res.status(201).json({ id: newCourseId, slug: newSlug });
+    } catch {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      return res.status(500).json({ error: 'Failed to duplicate course.' });
+    }
+  });
+
+  // Dependency-protected course deletion
+  router.delete('/admin/lms/courses/:id', requireGlobalLmsAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const id = Number(req.params.id);
+    const enrollCount = (db.prepare('SELECT COUNT(*) as c FROM course_enrollments WHERE course_id = ?').get(id) as { c: number }).c;
+    let orderItemCount = 0;
+    try {
+      orderItemCount = (db.prepare("SELECT COUNT(*) as c FROM order_items WHERE product_type = 'course' AND product_id = ?").get(id) as { c: number }).c;
+    } catch { /* ignore */ }
+
+    if (enrollCount > 0 || orderItemCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete course with ${enrollCount} enrollment(s) and ${orderItemCount} order record(s). Archive or unpublish it instead to preserve student records.`,
+        enrollCount,
+        orderItemCount,
+      });
+    }
+    db.prepare('DELETE FROM courses WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'lms.course.deleted',
+      entityType: 'course',
+      entityId: id,
+      details: 'Dependency-free course deleted',
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
+  router.post('/admin/lms/courses/bulk', requireGlobalLmsAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const action = String(req.body?.action || '');
+    const ids: number[] = Array.isArray(req.body?.ids)
+      ? req.body.ids.map((n: unknown) => Number(n)).filter((n: number) => Number.isFinite(n) && n > 0)
+      : [];
+    if (ids.length === 0) return res.status(400).json({ error: 'Select at least one course.' });
+
+    if (['published', 'unpublished', 'draft', 'archived'].includes(action)) {
+      const stmt = db.prepare("UPDATE courses SET status = ?, updated_at = datetime('now') WHERE id = ?");
+      ids.forEach((id) => stmt.run(action, id));
+      return res.json({ ok: true, updated: ids.length });
+    }
+    if (action === 'delete') {
+      let deleted = 0;
+      let skipped = 0;
+      for (const id of ids) {
+        const enrollCount = (db.prepare('SELECT COUNT(*) as c FROM course_enrollments WHERE course_id = ?').get(id) as { c: number }).c;
+        if (enrollCount > 0) {
+          skipped += 1;
+        } else {
+          db.prepare('DELETE FROM courses WHERE id = ?').run(id);
+          deleted += 1;
+        }
+      }
+      return res.json({ ok: true, deleted, skipped });
+    }
+    return res.status(400).json({ error: 'Unsupported bulk action.' });
+  });
+
+  router.put('/admin/lms/reviews/:id', requireGlobalLmsAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const id = Number(req.params.id);
+    const isApproved = req.body?.is_approved ? 1 : 0;
+    db.prepare('UPDATE course_reviews SET is_approved = ? WHERE id = ?').run(isApproved, id);
+    return res.json({ ok: true });
+  });
+
+  router.delete('/admin/lms/reviews/:id', requireGlobalLmsAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    db.prepare('DELETE FROM course_reviews WHERE id = ?').run(Number(req.params.id));
     return res.json({ ok: true });
   });
 

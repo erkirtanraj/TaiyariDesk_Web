@@ -36,6 +36,16 @@ async function startServer() {
   app.use('/api', createPhase3Router());
   app.use('/api', createPhase4Router());
 
+  app.get('/robots.txt', (_req, res) => {
+    const base = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /student\nDisallow: /instructor\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (_req, res) => {
+    res.redirect(302, '/api/public/sitemap.xml');
+  });
+
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html'));
 
   if (!isProd) {

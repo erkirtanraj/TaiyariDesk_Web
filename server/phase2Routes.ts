@@ -16,8 +16,10 @@ import {
   getClientIp,
   requireAuth,
   requirePermission,
+  resolveBearerUser,
   type AuthedRequest,
 } from './routes.ts';
+import { buildTestSeriesJsonLd } from './lmsEngine.ts';
 import { createRateLimiter, generateOpaqueToken, sanitizeSlug, sanitizeUrl } from './security.ts';
 import { checkPaidTestEntitlement } from './phase4Routes.ts';
 
@@ -248,9 +250,19 @@ export function createPhase2Router() {
   // ---------------------------------------------------------------------------
   // 1. PUBLIC TEST SERIES CATALOG & SAFE LEADERBOARD
   // ---------------------------------------------------------------------------
-  router.get('/public/test-series', (req, res) => {
+  router.get('/public/test-series', (req: AuthedRequest, res) => {
     const db = getDb();
+    const user = resolveBearerUser(req);
     const categorySlug = String(req.query.category || '').trim().toLowerCase();
+    const examSlug = String(req.query.exam || '').trim().toLowerCase();
+    const subjectSlug = String(req.query.subject || '').trim().toLowerCase();
+    const typeFilter = String(req.query.type || '').trim().toLowerCase();
+    const isPaidParam = String(req.query.is_paid ?? '').trim().toLowerCase();
+    const difficulty = String(req.query.difficulty || '').trim();
+    const language = String(req.query.language || '').trim().toLowerCase();
+    const priceMinRaw = req.query.price_min !== undefined && req.query.price_min !== '' ? Number(req.query.price_min) : null;
+    const priceMaxRaw = req.query.price_max !== undefined && req.query.price_max !== '' ? Number(req.query.price_max) : null;
+    const sortParam = String(req.query.sort || 'order').trim().toLowerCase();
     const q = String(req.query.q || '').trim().toLowerCase();
 
     const where = ["ts.status = 'published'"];
@@ -259,20 +271,76 @@ export function createPhase2Router() {
       where.push('c.slug = ?');
       params.push(categorySlug);
     }
+    if (examSlug && examSlug !== 'all') {
+      where.push('e.slug = ?');
+      params.push(examSlug);
+    }
+    if (subjectSlug && subjectSlug !== 'all') {
+      where.push('(LOWER(s.slug) = ? OR CAST(ts.subject_id AS TEXT) = ?)');
+      params.push(subjectSlug, subjectSlug);
+    }
+    if (typeFilter && typeFilter !== 'all') {
+      if (typeFilter === 'free') {
+        where.push('ts.is_paid = 0');
+      } else if (typeFilter === 'paid') {
+        where.push('ts.is_paid = 1');
+      } else {
+        where.push('LOWER(ts.series_type) = ?');
+        params.push(typeFilter);
+      }
+    }
+    if (isPaidParam === '1' || isPaidParam === 'true') {
+      where.push('ts.is_paid = 1');
+    } else if (isPaidParam === '0' || isPaidParam === 'false') {
+      where.push('ts.is_paid = 0');
+    }
+    if (difficulty && difficulty.toLowerCase() !== 'all') {
+      where.push('LOWER(ts.difficulty) = ?');
+      params.push(difficulty.toLowerCase());
+    }
+    if (language && language !== 'all') {
+      where.push('LOWER(ts.language) LIKE ?');
+      params.push(`%${language}%`);
+    }
+    if (priceMinRaw !== null && Number.isFinite(priceMinRaw)) {
+      where.push('(CASE WHEN ts.is_paid = 0 THEN 0 WHEN ts.discount_price_inr > 0 AND ts.discount_price_inr < ts.price_inr THEN ts.discount_price_inr ELSE ts.price_inr END) >= ?');
+      params.push(priceMinRaw);
+    }
+    if (priceMaxRaw !== null && Number.isFinite(priceMaxRaw)) {
+      where.push('(CASE WHEN ts.is_paid = 0 THEN 0 WHEN ts.discount_price_inr > 0 AND ts.discount_price_inr < ts.price_inr THEN ts.discount_price_inr ELSE ts.price_inr END) <= ?');
+      params.push(priceMaxRaw);
+    }
     if (q) {
-      where.push('(LOWER(ts.title_en) LIKE ? OR LOWER(ts.title_hi) LIKE ? OR LOWER(e.name_en) LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      where.push(
+        '(LOWER(ts.title_en) LIKE ? OR LOWER(ts.title_hi) LIKE ? OR LOWER(e.name_en) LIKE ? OR LOWER(COALESCE(ts.series_code, \'\')) LIKE ? OR LOWER(COALESCE(s.name_en, \'\')) LIKE ?)'
+      );
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    }
+
+    let orderBy = 'ts.sort_order ASC, ts.id DESC';
+    if (sortParam === 'popular') {
+      orderBy = 'attempt_count DESC, ts.id DESC';
+    } else if (sortParam === 'newest') {
+      orderBy = 'ts.id DESC';
+    } else if (sortParam === 'price_asc') {
+      orderBy = '(CASE WHEN ts.is_paid = 0 THEN 0 WHEN ts.discount_price_inr > 0 AND ts.discount_price_inr < ts.price_inr THEN ts.discount_price_inr ELSE ts.price_inr END) ASC, ts.id DESC';
+    } else if (sortParam === 'price_desc') {
+      orderBy = '(CASE WHEN ts.is_paid = 0 THEN 0 WHEN ts.discount_price_inr > 0 AND ts.discount_price_inr < ts.price_inr THEN ts.discount_price_inr ELSE ts.price_inr END) DESC, ts.id DESC';
     }
 
     const series = db
       .prepare(
         `SELECT ts.*, e.slug as exam_slug, e.name_en as exam_name_en, e.name_hi as exam_name_hi,
-                c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi
+                c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi,
+                s.slug as subject_slug, s.name_en as subject_name_en, s.name_hi as subject_name_hi,
+                (SELECT COUNT(*) FROM tests t WHERE t.test_series_id = ts.id AND t.is_published = 1) as test_count,
+                (SELECT COUNT(*) FROM test_attempts ta INNER JOIN tests t2 ON t2.id = ta.test_id WHERE t2.test_series_id = ts.id) as attempt_count
          FROM test_series ts
          INNER JOIN exams e ON e.id = ts.exam_id
          INNER JOIN exam_categories c ON c.id = ts.category_id
+         LEFT JOIN subjects s ON s.id = ts.subject_id
          WHERE ${where.join(' AND ')}
-         ORDER BY ts.sort_order ASC, ts.id DESC`
+         ORDER BY ${orderBy}`
       )
       .all(...params) as Array<Record<string, unknown>>;
 
@@ -287,10 +355,20 @@ export function createPhase2Router() {
        ORDER BY t.sort_order ASC, t.id ASC`
     );
 
-    const enriched = series.map((s) => ({
-      ...s,
-      tests: getTests.all(s.id as number),
-    }));
+    const enriched = series.map((s) => {
+      const sTests = getTests.all(s.id as number) as Array<Record<string, unknown>>;
+      const hasAccess = Number(s.is_paid) === 0
+        ? true
+        : user
+          ? checkPaidTestEntitlement(user, 0, Number(s.id)).allowed
+          : false;
+      return {
+        ...s,
+        has_access: hasAccess,
+        test_count: sTests.length,
+        tests: sTests,
+      };
+    });
 
     const freeTests = db
       .prepare(
@@ -307,6 +385,139 @@ export function createPhase2Router() {
       .all();
 
     res.json({ series: enriched, freeTests });
+  });
+
+  router.get('/public/test-series/:slug', (req: AuthedRequest, res) => {
+    const db = getDb();
+    const user = resolveBearerUser(req);
+    const slug = String(req.params.slug || '').trim();
+
+    const series = db
+      .prepare(
+        `SELECT ts.*, e.slug as exam_slug, e.name_en as exam_name_en, e.name_hi as exam_name_hi,
+                c.slug as category_slug, c.name_en as category_name_en, c.name_hi as category_name_hi,
+                s.slug as subject_slug, s.name_en as subject_name_en, s.name_hi as subject_name_hi,
+                (SELECT COUNT(*) FROM test_attempts ta INNER JOIN tests t2 ON t2.id = ta.test_id WHERE t2.test_series_id = ts.id) as attempt_count
+         FROM test_series ts
+         INNER JOIN exams e ON e.id = ts.exam_id
+         INNER JOIN exam_categories c ON c.id = ts.category_id
+         LEFT JOIN subjects s ON s.id = ts.subject_id
+         WHERE ts.slug = ? AND ts.status = 'published'`
+      )
+      .get(slug) as Record<string, unknown> | undefined;
+
+    if (!series) {
+      return res.status(404).json({ error: 'Test series not found.' });
+    }
+
+    const seriesId = Number(series.id);
+    const entitlement = Number(series.is_paid) === 0
+      ? { allowed: true, bonusAttempts: 0 }
+      : user
+        ? checkPaidTestEntitlement(user, 0, seriesId)
+        : { allowed: false, bonusAttempts: 0 };
+
+    const rawTests = db
+      .prepare(
+        `SELECT t.id, t.test_series_id, t.exam_id, t.slug, t.title_en, t.title_hi, t.test_type,
+                t.instructions_en, t.instructions_hi, t.duration_seconds, t.total_marks, t.passing_marks,
+                t.negative_marking, t.is_free, t.attempt_limit, t.leaderboard_public,
+                t.starts_at, t.ends_at, t.language_mode,
+                (SELECT COUNT(*) FROM test_questions tq WHERE tq.test_id = t.id) as question_count,
+                (SELECT COUNT(*) FROM test_results tr WHERE tr.test_id = t.id) as submission_count
+         FROM tests t
+         WHERE t.test_series_id = ? AND t.is_published = 1
+         ORDER BY t.sort_order ASC, t.id ASC`
+      )
+      .all(seriesId) as Array<Record<string, unknown>>;
+
+    const tests = rawTests.map((t) => {
+      const testId = Number(t.id);
+      const isFree = Number(t.is_free) === 1;
+      const testAccess = isFree
+        ? { allowed: true, bonusAttempts: 0 }
+        : user
+          ? checkPaidTestEntitlement(user, testId, seriesId)
+          : { allowed: false, bonusAttempts: 0 };
+      let attemptsUsed = 0;
+      let bestScore: number | null = null;
+      let bestAccuracy: number | null = null;
+      let activeAttemptId: number | null = null;
+      if (user) {
+        attemptsUsed = (
+          db.prepare('SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ? AND user_id = ?').get(testId, user.id) as { c: number }
+        ).c;
+        const best = db
+          .prepare('SELECT final_score, accuracy FROM test_results WHERE test_id = ? AND user_id = ? ORDER BY final_score DESC LIMIT 1')
+          .get(testId, user.id) as { final_score: number; accuracy: number } | undefined;
+        if (best) {
+          bestScore = best.final_score;
+          bestAccuracy = best.accuracy;
+        }
+        const active = db
+          .prepare("SELECT id FROM test_attempts WHERE test_id = ? AND user_id = ? AND status = 'in_progress' ORDER BY id DESC LIMIT 1")
+          .get(testId, user.id) as { id: number } | undefined;
+        activeAttemptId = active?.id ?? null;
+      }
+      const maxAttempts = Number(t.attempt_limit || 5) + testAccess.bonusAttempts;
+      return {
+        ...t,
+        has_access: testAccess.allowed,
+        attempts_used: attemptsUsed,
+        max_attempts: maxAttempts,
+        remaining_attempts: Math.max(0, maxAttempts - attemptsUsed),
+        best_score: bestScore,
+        best_accuracy: bestAccuracy,
+        active_attempt_id: activeAttemptId,
+      };
+    });
+
+    const offers = db
+      .prepare(
+        `SELECT code, title_en, title_hi, discount_type, discount_value, min_order_paise, max_discount_paise, expires_at
+         FROM coupons
+         WHERE is_active = 1
+           AND (expires_at IS NULL OR expires_at >= datetime('now'))
+           AND applicable_product_type IN ('all', 'test_series')
+           AND code NOT LIKE 'REF%'
+         ORDER BY id DESC LIMIT 4`
+      )
+      .all();
+
+    const effectivePrice = Number(series.is_paid) === 0
+      ? 0
+      : Number(series.discount_price_inr) > 0 && Number(series.discount_price_inr) < Number(series.price_inr)
+        ? Number(series.discount_price_inr)
+        : Number(series.price_inr || 0);
+
+    const seoTitle = `${String(series.title_en)} | ${String(series.exam_name_en)} Test Series — TaiyariDesk`;
+    const seoDesc = String(series.description_en || `Practice ${tests.length} bilingual mock tests for ${String(series.exam_name_en)}.`).slice(0, 160);
+    const canonical = `https://taiyaridesk.in/test-series/${String(series.slug)}`;
+
+    return res.json({
+      series: {
+        ...series,
+        has_access: entitlement.allowed,
+        test_count: tests.length,
+        effective_price_inr: effectivePrice,
+      },
+      tests,
+      offers,
+      seo: {
+        title: seoTitle,
+        description: seoDesc,
+        canonical,
+        jsonLd: buildTestSeriesJsonLd({
+          title: String(series.title_en),
+          description: seoDesc,
+          slug: String(series.slug),
+          priceInr: effectivePrice,
+          isPaid: Boolean(series.is_paid),
+          examName: String(series.exam_name_en),
+          testCount: tests.length,
+        }),
+      },
+    });
   });
 
   router.get('/public/leaderboard/:testId', (req, res) => {
@@ -921,6 +1132,105 @@ export function createPhase2Router() {
         time_taken_seconds: Number(a.time_taken_seconds || 0),
       }));
 
+    // Build My Test Series list (purchased entitlements, subscription-unlocked, or attempted series)
+    const seriesMap = new Map<number, { source: 'purchased' | 'subscription' | 'attempted'; status: string; expires_at: string | null }>();
+    const directSeriesEnts = db
+      .prepare(
+        `SELECT product_id, status, expires_at FROM user_product_entitlements
+         WHERE user_id = ? AND product_type = 'test_series'`
+      )
+      .all(userId) as Array<{ product_id: number; status: string; expires_at: string | null }>;
+    for (const ent of directSeriesEnts) {
+      const expired = ent.expires_at ? new Date(ent.expires_at).getTime() < Date.now() : false;
+      seriesMap.set(ent.product_id, {
+        source: 'purchased',
+        status: ent.status === 'active' && !expired ? 'Active' : ent.status === 'refunded' ? 'Refunded' : 'Expired',
+        expires_at: ent.expires_at,
+      });
+    }
+
+    const activeSubs = db
+      .prepare(
+        `SELECT s.expires_at, p.includes_all_test_series, p.included_test_series_ids_json
+         FROM subscriptions s
+         INNER JOIN subscription_plans p ON p.id = s.plan_id
+         WHERE s.user_id = ? AND s.status = 'active' AND s.expires_at > datetime('now')`
+      )
+      .all(userId) as Array<{ expires_at: string; includes_all_test_series: number; included_test_series_ids_json: string }>;
+    for (const sub of activeSubs) {
+      if (sub.includes_all_test_series === 1) {
+        const allPublished = db.prepare("SELECT id FROM test_series WHERE status = 'published'").all() as Array<{ id: number }>;
+        for (const s of allPublished) {
+          if (!seriesMap.has(s.id)) {
+            seriesMap.set(s.id, { source: 'subscription', status: 'Active', expires_at: sub.expires_at });
+          }
+        }
+      } else {
+        try {
+          const ids = JSON.parse(sub.included_test_series_ids_json || '[]') as number[];
+          for (const sid of ids) {
+            if (!seriesMap.has(sid)) {
+              seriesMap.set(sid, { source: 'subscription', status: 'Active', expires_at: sub.expires_at });
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const attemptedSeriesRows = db
+      .prepare(
+        `SELECT DISTINCT t.test_series_id
+         FROM test_attempts a
+         INNER JOIN tests t ON t.id = a.test_id
+         WHERE a.user_id = ? AND t.test_series_id IS NOT NULL`
+      )
+      .all(userId) as Array<{ test_series_id: number }>;
+    for (const row of attemptedSeriesRows) {
+      if (!seriesMap.has(row.test_series_id)) {
+        seriesMap.set(row.test_series_id, { source: 'attempted', status: 'Active', expires_at: null });
+      }
+    }
+
+    const myTestSeries: Array<Record<string, unknown>> = [];
+    for (const [seriesId, meta] of seriesMap.entries()) {
+      const s = db
+        .prepare(
+          `SELECT ts.id, ts.slug, ts.title_en, ts.title_hi, ts.series_type, ts.thumbnail_url, ts.is_paid,
+                  ts.validity_days, e.name_en as exam_name_en, e.name_hi as exam_name_hi
+           FROM test_series ts
+           INNER JOIN exams e ON e.id = ts.exam_id
+           WHERE ts.id = ?`
+        )
+        .get(seriesId) as Record<string, unknown> | undefined;
+      if (!s) continue;
+      const pubTests = db
+        .prepare('SELECT id, attempt_limit FROM tests WHERE test_series_id = ? AND is_published = 1')
+        .all(seriesId) as Array<{ id: number; attempt_limit: number }>;
+      let completedTests = 0;
+      let remainingAttemptsTotal = 0;
+      for (const pt of pubTests) {
+        const done = (
+          db.prepare('SELECT COUNT(*) as c FROM test_results WHERE test_id = ? AND user_id = ?').get(pt.id, userId) as { c: number }
+        ).c;
+        const used = (
+          db.prepare('SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ? AND user_id = ?').get(pt.id, userId) as { c: number }
+        ).c;
+        if (done > 0) completedTests += 1;
+        remainingAttemptsTotal += Math.max(0, Number(pt.attempt_limit || 5) - used);
+      }
+      myTestSeries.push({
+        ...s,
+        access_source: meta.source,
+        access_status: meta.status,
+        expires_at: meta.expires_at,
+        total_tests: pubTests.length,
+        completed_tests: completedTests,
+        remaining_attempts_total: remainingAttemptsTotal,
+      });
+    }
+
     res.json({
       ongoingAttempts: ongoingAttempts.map((o) => ({
         ...o,
@@ -941,6 +1251,7 @@ export function createPhase2Router() {
         percentile: c.percentile,
         created_at: c.created_at,
       })),
+      myTestSeries,
       analytics: {
         totalAttempts: completedAttempts.length,
         overallAccuracy:
@@ -1394,22 +1705,34 @@ export function createPhase2Router() {
     const ins = db
       .prepare(
         `INSERT INTO test_series (
-          category_id, exam_id, slug, title_en, title_hi, description_en, description_hi,
-          is_paid, price_inr, discount_price_inr, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          category_id, exam_id, subject_id, slug, series_code, series_type,
+          title_en, title_hi, description_en, description_hi,
+          thumbnail_url, instructor_name, difficulty, passing_percentage, validity_days,
+          language, is_paid, price_inr, discount_price_inr, status, sort_order, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
       )
       .run(
         exam.category_id,
         examId,
+        b.subject_id ? Number(b.subject_id) : null,
         slug,
+        String(b.series_code || '').trim().toUpperCase().slice(0, 40),
+        String(b.series_type || 'full_mock').trim(),
         titleEn,
         titleHi,
         String(b.description_en || '').trim(),
         String(b.description_hi || '').trim(),
+        sanitizeUrl(String(b.thumbnail_url || '')),
+        String(b.instructor_name || '').trim().slice(0, 120),
+        ['Easy', 'Medium', 'Hard', 'Beginner', 'Intermediate', 'Advanced'].includes(String(b.difficulty)) ? String(b.difficulty) : 'Medium',
+        Math.max(0, Math.min(100, Number(b.passing_percentage ?? 35))),
+        Math.max(1, Number(b.validity_days || 365)),
+        String(b.language || 'Bilingual (EN/HI)').trim(),
         b.is_paid ? 1 : 0,
         Math.max(0, Number(b.price_inr || 0)),
         Math.max(0, Number(b.discount_price_inr || 0)),
-        b.status === 'draft' ? 'draft' : 'published'
+        ['draft', 'published', 'archived'].includes(String(b.status)) ? String(b.status) : 'published',
+        Number(b.sort_order || 0)
       );
 
     logAudit(db, {
@@ -1422,7 +1745,175 @@ export function createPhase2Router() {
       ipAddress: getClientIp(req),
     });
 
-    return res.status(201).json({ id: Number(ins.lastInsertRowid) });
+    return res.status(201).json({ id: Number(ins.lastInsertRowid), slug });
+  });
+
+  router.put('/admin/test-series/:id', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM test_series WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) return res.status(404).json({ error: 'Test series not found.' });
+
+    const b = req.body || {};
+    const examId = b.exam_id ? Number(b.exam_id) : Number(existing.exam_id);
+    const exam = db.prepare('SELECT id, category_id FROM exams WHERE id = ?').get(examId) as
+      | { id: number; category_id: number }
+      | undefined;
+    if (!exam) return res.status(400).json({ error: 'Invalid examination.' });
+
+    const titleEn = String(b.title_en ?? existing.title_en).trim();
+    const titleHi = String(b.title_hi ?? existing.title_hi).trim();
+    const slug = b.slug ? sanitizeSlug(b.slug) : String(existing.slug);
+    if (!titleEn || titleEn.length < 4 || !slug) {
+      return res.status(400).json({ error: 'Valid test series title and slug are required.' });
+    }
+    const slugClash = db.prepare('SELECT id FROM test_series WHERE slug = ? AND id != ?').get(slug, id);
+    if (slugClash) return res.status(409).json({ error: 'Another test series already uses this slug.' });
+
+    db.prepare(
+      `UPDATE test_series SET
+        category_id = ?, exam_id = ?, subject_id = ?, slug = ?, series_code = ?, series_type = ?,
+        title_en = ?, title_hi = ?, description_en = ?, description_hi = ?,
+        thumbnail_url = ?, instructor_name = ?, difficulty = ?, passing_percentage = ?, validity_days = ?,
+        language = ?, is_paid = ?, price_inr = ?, discount_price_inr = ?, status = ?, sort_order = ?,
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      exam.category_id,
+      examId,
+      b.subject_id !== undefined ? (b.subject_id ? Number(b.subject_id) : null) : (existing.subject_id as number | null),
+      slug,
+      String(b.series_code ?? existing.series_code ?? '').trim().toUpperCase().slice(0, 40),
+      String(b.series_type ?? existing.series_type ?? 'full_mock').trim(),
+      titleEn,
+      titleHi,
+      String(b.description_en ?? existing.description_en ?? '').trim(),
+      String(b.description_hi ?? existing.description_hi ?? '').trim(),
+      b.thumbnail_url !== undefined ? sanitizeUrl(String(b.thumbnail_url || '')) : String(existing.thumbnail_url || ''),
+      String(b.instructor_name ?? existing.instructor_name ?? '').trim().slice(0, 120),
+      String(b.difficulty ?? existing.difficulty ?? 'Medium'),
+      Math.max(0, Math.min(100, Number(b.passing_percentage ?? existing.passing_percentage ?? 35))),
+      Math.max(1, Number(b.validity_days ?? existing.validity_days ?? 365)),
+      String(b.language ?? existing.language ?? 'Bilingual (EN/HI)').trim(),
+      b.is_paid !== undefined ? (b.is_paid ? 1 : 0) : Number(existing.is_paid || 0),
+      Math.max(0, Number(b.price_inr ?? existing.price_inr ?? 0)),
+      Math.max(0, Number(b.discount_price_inr ?? existing.discount_price_inr ?? 0)),
+      ['draft', 'published', 'archived'].includes(String(b.status)) ? String(b.status) : String(existing.status),
+      Number(b.sort_order ?? existing.sort_order ?? 0),
+      id
+    );
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'test_series.updated',
+      entityType: 'test_series',
+      entityId: id,
+      details: titleEn,
+      ipAddress: getClientIp(req),
+    });
+
+    return res.json({ ok: true, id, slug });
+  });
+
+  router.post('/admin/test-series/:id/duplicate', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const src = db.prepare('SELECT * FROM test_series WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!src) return res.status(404).json({ error: 'Test series not found.' });
+
+    const newSlug = `${String(src.slug)}-copy-${Date.now().toString().slice(-5)}`;
+    const newCode = src.series_code ? `${String(src.series_code)}-COPY` : '';
+    const ins = db
+      .prepare(
+        `INSERT INTO test_series (
+          category_id, exam_id, subject_id, slug, series_code, series_type,
+          title_en, title_hi, description_en, description_hi,
+          thumbnail_url, instructor_name, difficulty, passing_percentage, validity_days,
+          language, is_paid, price_inr, discount_price_inr, status, sort_order, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, datetime('now'))`
+      )
+      .run(
+        Number(src.category_id),
+        Number(src.exam_id),
+        src.subject_id != null ? Number(src.subject_id) : null,
+        newSlug,
+        newCode,
+        String(src.series_type || 'full_mock'),
+        `${String(src.title_en)} (Copy)`,
+        `${String(src.title_hi)} (प्रतिलिपि)`,
+        String(src.description_en || ''),
+        String(src.description_hi || ''),
+        String(src.thumbnail_url || ''),
+        String(src.instructor_name || ''),
+        String(src.difficulty || 'Medium'),
+        Number(src.passing_percentage ?? 35),
+        Number(src.validity_days ?? 365),
+        String(src.language || 'Bilingual (EN/HI)'),
+        Number(src.is_paid ?? 0),
+        Number(src.price_inr ?? 0),
+        Number(src.discount_price_inr ?? 0),
+        Number(src.sort_order ?? 0)
+      );
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'test_series.duplicated',
+      entityType: 'test_series',
+      entityId: Number(ins.lastInsertRowid),
+      details: `Duplicated from #${id}`,
+      ipAddress: getClientIp(req),
+    });
+
+    return res.status(201).json({ id: Number(ins.lastInsertRowid), slug: newSlug });
+  });
+
+  router.delete('/admin/test-series/:id', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT id, title_en FROM test_series WHERE id = ?').get(id) as
+      | { id: number; title_en: string }
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Test series not found.' });
+
+    const attemptCount = (
+      db
+        .prepare(
+          `SELECT COUNT(*) as c FROM test_attempts ta
+           INNER JOIN tests t ON t.id = ta.test_id
+           WHERE t.test_series_id = ?`
+        )
+        .get(id) as { c: number }
+    ).c;
+    if (attemptCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete "${existing.title_en}" because ${attemptCount} student attempt(s) exist. Archive it instead.`,
+      });
+    }
+
+    const activeEnts = (
+      db
+        .prepare("SELECT COUNT(*) as c FROM user_product_entitlements WHERE product_type = 'test_series' AND product_id = ? AND status = 'active'")
+        .get(id) as { c: number }
+    ).c;
+    if (activeEnts > 0) {
+      return res.status(409).json({
+        error: `Cannot delete "${existing.title_en}" because ${activeEnts} active student purchase(s) exist. Archive it instead.`,
+      });
+    }
+
+    db.prepare('DELETE FROM test_series WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'test_series.deleted',
+      entityType: 'test_series',
+      entityId: id,
+      details: existing.title_en,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
   });
 
   router.post('/admin/tests', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
@@ -1513,6 +2004,132 @@ export function createPhase2Router() {
       db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Failed to create examination.' });
     }
+  });
+
+  router.put('/admin/tests/:id', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM tests WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) return res.status(404).json({ error: 'Test not found.' });
+
+    const b = req.body || {};
+    const titleEn = String(b.title_en ?? existing.title_en).trim();
+    const titleHi = String(b.title_hi ?? existing.title_hi).trim();
+    const durationSec = Math.max(60, Number(b.duration_seconds ?? existing.duration_seconds ?? 900));
+    const passingMarks = Number(b.passing_marks ?? existing.passing_marks ?? 0);
+    const wantPublish = b.is_published !== undefined ? Boolean(b.is_published) : Boolean(existing.is_published);
+    const questionCount = (
+      db.prepare('SELECT COUNT(*) as c FROM test_questions WHERE test_id = ?').get(id) as { c: number }
+    ).c;
+
+    if (wantPublish && questionCount === 0 && (!Array.isArray(b.question_ids) || b.question_ids.length === 0)) {
+      return res.status(400).json({ error: 'Cannot publish a test without at least one approved question attached.' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      let computedTotalMarks = Number(b.total_marks ?? existing.total_marks ?? 10);
+      if (Array.isArray(b.question_ids)) {
+        const qIds: number[] = b.question_ids.map(Number).filter(Boolean);
+        let approvedQuestions: Array<{ id: number; marks: number }> = [];
+        if (qIds.length > 0) {
+          const placeholders = qIds.map(() => '?').join(',');
+          approvedQuestions = db
+            .prepare(`SELECT id, marks FROM questions WHERE id IN (${placeholders}) AND status = 'approved'`)
+            .all(...qIds) as Array<{ id: number; marks: number }>;
+        }
+        let secRow = db.prepare('SELECT id FROM test_sections WHERE test_id = ? ORDER BY sort_order ASC LIMIT 1').get(id) as
+          | { id: number }
+          | undefined;
+        if (!secRow) {
+          const secIns = db
+            .prepare("INSERT INTO test_sections (test_id, name_en, name_hi, sort_order) VALUES (?, 'Main Section', 'मुख्य खंड', 1)")
+            .run(id);
+          secRow = { id: Number(secIns.lastInsertRowid) };
+        }
+        db.prepare('DELETE FROM test_questions WHERE test_id = ?').run(id);
+        const insTq = db.prepare('INSERT OR IGNORE INTO test_questions (test_id, section_id, question_id, sort_order) VALUES (?, ?, ?, ?)');
+        approvedQuestions.forEach((q, idx) => insTq.run(id, secRow!.id, q.id, idx + 1));
+        if (approvedQuestions.length > 0) {
+          computedTotalMarks = approvedQuestions.reduce((acc, q) => acc + Number(q.marks), 0);
+        }
+      }
+
+      db.prepare(
+        `UPDATE tests SET
+          test_series_id = ?, exam_id = ?, title_en = ?, title_hi = ?, test_type = ?,
+          instructions_en = ?, instructions_hi = ?, duration_seconds = ?, total_marks = ?, passing_marks = ?,
+          negative_marking = ?, randomize_questions = ?, randomize_options = ?, attempt_limit = ?,
+          is_free = ?, is_published = ?, starts_at = ?, ends_at = ?, language_mode = ?
+         WHERE id = ?`
+      ).run(
+        b.test_series_id !== undefined ? (b.test_series_id ? Number(b.test_series_id) : null) : (existing.test_series_id as number | null),
+        b.exam_id ? Number(b.exam_id) : Number(existing.exam_id),
+        titleEn,
+        titleHi,
+        String(b.test_type ?? existing.test_type ?? 'full_mock'),
+        String(b.instructions_en ?? existing.instructions_en ?? ''),
+        String(b.instructions_hi ?? existing.instructions_hi ?? ''),
+        durationSec,
+        computedTotalMarks,
+        passingMarks,
+        b.negative_marking !== undefined ? (b.negative_marking ? 1 : 0) : Number(existing.negative_marking ?? 1),
+        b.randomize_questions !== undefined ? (b.randomize_questions ? 1 : 0) : Number(existing.randomize_questions ?? 0),
+        b.randomize_options !== undefined ? (b.randomize_options ? 1 : 0) : Number(existing.randomize_options ?? 0),
+        Math.max(1, Number(b.attempt_limit ?? existing.attempt_limit ?? 5)),
+        b.is_free !== undefined ? (b.is_free ? 1 : 0) : Number(existing.is_free ?? 1),
+        wantPublish ? 1 : 0,
+        b.starts_at !== undefined ? (b.starts_at || null) : (existing.starts_at ?? null),
+        b.ends_at !== undefined ? (b.ends_at || null) : (existing.ends_at ?? null),
+        String(b.language_mode ?? existing.language_mode ?? 'bilingual'),
+        id
+      );
+
+      logAudit(db, {
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        action: 'test.updated',
+        entityType: 'test',
+        entityId: id,
+        details: titleEn,
+        ipAddress: getClientIp(req),
+      });
+      db.exec('COMMIT');
+      return res.json({ ok: true, id });
+    } catch {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: 'Failed to update examination.' });
+    }
+  });
+
+  router.delete('/admin/tests/:id', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT id, title_en FROM tests WHERE id = ?').get(id) as
+      | { id: number; title_en: string }
+      | undefined;
+    if (!existing) return res.status(404).json({ error: 'Test not found.' });
+
+    const attemptCount = (
+      db.prepare('SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ?').get(id) as { c: number }
+    ).c;
+    if (attemptCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete "${existing.title_en}" because ${attemptCount} student attempt(s) exist. Unpublish it instead.`,
+      });
+    }
+
+    db.prepare('DELETE FROM tests WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'test.deleted',
+      entityType: 'test',
+      entityId: id,
+      details: existing.title_en,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
   });
 
   // Admin Attempt Monitoring & Leaderboard Settings

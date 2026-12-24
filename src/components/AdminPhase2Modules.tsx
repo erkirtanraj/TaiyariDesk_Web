@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  Copy,
   Download,
   FileSpreadsheet,
   Plus,
@@ -144,8 +145,15 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
   const [testsList, setTestsList] = useState<AdminTestRow[]>([]);
   const [approvedQuestions, setApprovedQuestions] = useState<AdminQuestionRow[]>([]);
   const [tsExamId, setTsExamId] = useState('');
+  const [tsSubjectId, setTsSubjectId] = useState('');
   const [tsTitleEn, setTsTitleEn] = useState('');
   const [tsDescEn, setTsDescEn] = useState('');
+  const [tsCode, setTsCode] = useState('');
+  const [tsType, setTsType] = useState('full_length');
+  const [tsDifficulty, setTsDifficulty] = useState('Intermediate');
+  const [tsValidityDays, setTsValidityDays] = useState('180');
+  const [tsLanguage, setTsLanguage] = useState('Bilingual');
+  const [tsPassPct, setTsPassPct] = useState('40');
   const [tsPaid, setTsPaid] = useState(false);
   const [tsPrice, setTsPrice] = useState('0');
 
@@ -356,6 +364,13 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
         method: 'POST',
         body: {
           exam_id: Number(tsExamId),
+          subject_id: tsSubjectId ? Number(tsSubjectId) : null,
+          series_code: tsCode.trim() || undefined,
+          series_type: tsType,
+          difficulty: tsDifficulty,
+          passing_percentage: Number(tsPassPct) || 40,
+          validity_days: Number(tsValidityDays) || 180,
+          language: tsLanguage,
           title_en: tsTitleEn,
           description_en: tsDescEn,
           is_paid: tsPaid,
@@ -365,10 +380,41 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
       });
       setTsTitleEn('');
       setTsDescEn('');
+      setTsCode('');
       onFlash('ok', 'Test Series created and published.');
       await loadTestSeriesData();
     } catch (err) {
       onFlash('err', err instanceof Error ? err.message : 'Failed to create test series.');
+    }
+  };
+
+  const handleDuplicateSeries = async (id: number) => {
+    try {
+      await apiRequest(`/api/admin/test-series/${id}/duplicate`, { method: 'POST' });
+      onFlash('ok', 'Test Series duplicated as draft.');
+      await loadTestSeriesData();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Failed to duplicate test series.');
+    }
+  };
+
+  const handleDeleteSeries = async (id: number) => {
+    try {
+      await apiRequest(`/api/admin/test-series/${id}`, { method: 'DELETE' });
+      onFlash('ok', 'Test Series deleted.');
+      await loadTestSeriesData();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Cannot delete series with active tests or attempts.');
+    }
+  };
+
+  const handleDeleteTest = async (id: number) => {
+    try {
+      await apiRequest(`/api/admin/tests/${id}`, { method: 'DELETE' });
+      onFlash('ok', 'Test deleted.');
+      await loadTestSeriesData();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Cannot delete test with student attempts.');
     }
   };
 
@@ -925,6 +971,75 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
                   onChange={(e) => setTsDescEn(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Test Series Subject"
+                    value={tsSubjectId}
+                    onChange={(e) => setTsSubjectId(e.target.value)}
+                    className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">All / Multi-Subject</option>
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name_en}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Series Code (e.g. TS-SSC-26)"
+                    value={tsCode}
+                    onChange={(e) => setTsCode(e.target.value)}
+                    className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <select
+                    value={tsType}
+                    onChange={(e) => setTsType(e.target.value)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="full_length">Full-Length</option>
+                    <option value="sectional">Sectional</option>
+                    <option value="chapter_wise">Chapter-Wise</option>
+                    <option value="pyq">PYQ</option>
+                    <option value="daily_practice">Daily Practice</option>
+                  </select>
+                  <select
+                    value={tsDifficulty}
+                    onChange={(e) => setTsDifficulty(e.target.value)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Days"
+                    value={tsValidityDays}
+                    onChange={(e) => setTsValidityDays(e.target.value)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    placeholder="Pass %"
+                    value={tsPassPct}
+                    onChange={(e) => setTsPassPct(e.target.value)}
+                    className="px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <select
+                  value={tsLanguage}
+                  onChange={(e) => setTsLanguage(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="Bilingual">Bilingual (EN / HI)</option>
+                  <option value="English">English</option>
+                  <option value="Hindi">Hindi</option>
+                </select>
                 <div className="flex items-center gap-4">
                   <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                     <input type="checkbox" checked={tsPaid} onChange={(e) => setTsPaid(e.target.checked)} />
@@ -1077,6 +1192,59 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
         )}
 
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+          <h3 className="font-display text-lg font-bold text-slate-900">Published Test Series ({seriesList.length})</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <th className="py-2.5 px-3">Series Title</th>
+                  <th className="py-2.5 px-3">Exam</th>
+                  <th className="py-2.5 px-3 text-right">Price</th>
+                  <th className="py-2.5 px-3 text-right">Tests</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {seriesList.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      {s.title_en} <span className="text-xs font-mono text-slate-400">({s.status})</span>
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-slate-600">{s.exam_name_en}</td>
+                    <td className="py-2.5 px-3 text-right font-mono-num text-xs">
+                      {s.is_paid ? `₹${s.price_inr}` : 'Free'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono-num text-xs">{s.test_count}</td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                      {can('tests.manage') && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateSeries(s.id)}
+                            title="Duplicate Series"
+                            className="p-1 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSeries(s.id)}
+                            title="Delete Series (safe)"
+                            className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h3 className="font-display text-lg font-bold text-slate-900">Configured Examinations &amp; Leaderboard Controls</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -1117,6 +1285,16 @@ export function AdminPhase2Modules({ activeTab, can, onFlash }: AdminPhase2Modul
                       >
                         {t.leaderboard_finalized ? 'Finalized' : 'Preliminary'}
                       </button>
+                      {can('tests.manage') && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTest(t.id)}
+                          title="Delete Test (safe)"
+                          className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer inline-flex align-middle"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

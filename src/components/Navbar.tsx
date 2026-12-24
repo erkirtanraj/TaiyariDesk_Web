@@ -14,7 +14,9 @@ export type AppView =
   | { type: 'verify-certificate'; code?: string }
   | { type: 'exams'; categorySlug?: string; initialQuery?: string }
   | { type: 'exam-detail'; slug: string }
+  | { type: 'subject-detail'; slug: string }
   | { type: 'test-series'; categorySlug?: string }
+  | { type: 'test-series-detail'; slug: string }
   | { type: 'store' }
   | { type: 'checkout' }
   | { type: 'cbt'; attemptId: number }
@@ -68,11 +70,19 @@ function isTargetActive(target: NavTargetKey, currentView: AppView): boolean {
         currentView.type === 'learn'
       );
     case 'test-series':
-      return currentView.type === 'test-series' || currentView.type === 'result';
+      return (
+        currentView.type === 'test-series' ||
+        currentView.type === 'test-series-detail' ||
+        currentView.type === 'result'
+      );
     case 'store':
       return currentView.type === 'store' || currentView.type === 'checkout';
     case 'exams':
-      return currentView.type === 'exams' || currentView.type === 'exam-detail';
+      return (
+        currentView.type === 'exams' ||
+        currentView.type === 'exam-detail' ||
+        currentView.type === 'subject-detail'
+      );
     case 'current-affairs':
       return currentView.type === 'page' && currentView.slug === 'current-affairs';
     case 'verify-certificate':

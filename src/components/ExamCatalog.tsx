@@ -30,7 +30,16 @@ import {
   resolveCatalogImage,
 } from '../lib/catalogMedia';
 import { formatExamDate, pickLocale, t } from '../lib/i18n';
-import type { CmsPage, ExamCategory, ExamItem, Locale, SubjectItem } from '../types';
+import type {
+  CmsPage,
+  CourseSummaryItem,
+  ExamCategory,
+  ExamItem,
+  Locale,
+  SubjectDetailPayload,
+  SubjectItem,
+  TestSeriesItem,
+} from '../types';
 import type { AppView } from './Navbar';
 
 interface ExamDirectoryProps {
@@ -499,14 +508,30 @@ export function ExamDetailView({
             return (
               <section key={subj.id} className={`${tone.cardSurface} border rounded-xl overflow-hidden shadow-xs`}>
                 <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
-                <div className={`p-5 sm:p-6 border-b ${tone.divider}`}>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
-                    <span className={tone.bodyIcon}>{String(idx + 1).padStart(2, '0')}.</span>{' '}
-                    {pickLocale(locale, subj.name_en, subj.name_hi)}
-                  </h3>
-                  <p className="text-sm text-slate-700 mt-1">
-                    {pickLocale(locale, subj.description_en, subj.description_hi)}
-                  </p>
+                <div className={`p-5 sm:p-6 border-b ${tone.divider} flex flex-wrap items-start justify-between gap-3`}>
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-slate-900">
+                      <span className={tone.bodyIcon}>{String(idx + 1).padStart(2, '0')}.</span>{' '}
+                      <button
+                        type="button"
+                        onClick={() => onNavigate({ type: 'subject-detail', slug: subj.slug })}
+                        className="hover:text-blue-700 hover:underline text-left cursor-pointer"
+                      >
+                        {pickLocale(locale, subj.name_en, subj.name_hi)}
+                      </button>
+                    </h3>
+                    <p className="text-sm text-slate-700 mt-1">
+                      {pickLocale(locale, subj.description_en, subj.description_hi)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ type: 'subject-detail', slug: subj.slug })}
+                    className={`text-xs font-bold ${tone.ctaText} inline-flex items-center gap-1 cursor-pointer shrink-0`}
+                  >
+                    {locale === 'hi' ? 'विषय विवरण' : 'View Subject'}
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
                 </div>
                 {subj.topics && subj.topics.length > 0 ? (
                   <div className="overflow-x-auto bg-white/85">
@@ -543,6 +568,240 @@ export function ExamDetailView({
           })}
         </div>
       )}
+      </div>
+    </main>
+  );
+}
+
+export function SubjectDetailView({
+  slug,
+  locale,
+  onNavigate,
+}: {
+  slug: string;
+  locale: Locale;
+  onNavigate: (view: AppView) => void;
+}) {
+  const [payload, setPayload] = useState<SubjectDetailPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    apiRequest<SubjectDetailPayload>(`/api/public/subjects/${encodeURIComponent(slug)}`)
+      .then((res) => {
+        if (!active) return;
+        setPayload(res);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load subject.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  if (loading) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="h-48 rounded-xl bg-slate-200/70 animate-pulse" />
+      </main>
+    );
+  }
+
+  if (error || !payload) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+          <p className="text-slate-900 font-semibold">{error || 'Subject not found.'}</p>
+          <button
+            type="button"
+            onClick={() => onNavigate({ type: 'exams' })}
+            className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-blue-700 rounded-lg cursor-pointer"
+          >
+            {locale === 'hi' ? 'परीक्षा सूची देखें' : 'Browse Exams'}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const { subject, exams, topics, linkedCourses, linkedTestSeries } = payload;
+
+  return (
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-8">
+        <section className="bg-white/95 border border-blue-200/80 rounded-2xl overflow-hidden shadow-md">
+          <div
+            className="h-1 w-full"
+            style={{
+              background:
+                'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+            }}
+            aria-hidden="true"
+          />
+          <div className="bg-gradient-to-r from-[#1e3a8a] via-[#1d4ed8] to-[#047857] p-6 sm:p-8 text-white">
+            <p className="text-xs font-semibold tracking-wide text-amber-200 no-justify">
+              {subject.subject_code ? `${subject.subject_code} · ` : ''}
+              {locale === 'hi' ? 'केंद्रीकृत विषय निर्देशिका' : 'Centralized Subject Hub'}
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-white mt-1">
+              {pickLocale(locale, subject.name_en, subject.name_hi)}
+            </h1>
+            <p className="text-blue-100 mt-2 text-sm sm:text-base max-w-3xl no-justify">
+              {pickLocale(locale, subject.description_en, subject.description_hi)}
+            </p>
+          </div>
+          <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-700 font-mono-num">
+            <span>{exams.length} {locale === 'hi' ? 'संबद्ध परीक्षाएं' : 'Linked Exams'}</span>
+            <span>{topics.length} {locale === 'hi' ? 'टॉपिक्स' : 'Syllabus Topics'}</span>
+            <span>{linkedCourses.length} {locale === 'hi' ? 'कोर्स' : 'Courses'}</span>
+            <span>{linkedTestSeries.length} {locale === 'hi' ? 'टेस्ट सीरीज़' : 'Test Series'}</span>
+          </div>
+        </section>
+
+        {exams.length > 0 && (
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {locale === 'hi' ? 'संबद्ध प्रतियोगी परीक्षाएं' : 'Associated Examinations'}
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {exams.map((ex) => (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => onNavigate({ type: 'exam-detail', slug: ex.slug })}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 cursor-pointer"
+                >
+                  {pickLocale(locale, ex.name_en, ex.name_hi)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {topics.length > 0 && (
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="p-5 border-b border-slate-200">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {locale === 'hi' ? 'प्रमुख विषय टॉपिक' : 'Key Syllabus Topics'}
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                    <th className="py-2.5 px-5">{locale === 'hi' ? 'टॉपिक' : 'Topic'}</th>
+                    <th className="py-2.5 px-5">{locale === 'hi' ? 'महत्व' : 'Weightage'}</th>
+                    <th className="py-2.5 px-5">{locale === 'hi' ? 'कठिनाई' : 'Difficulty'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {topics.map((tp) => (
+                    <tr key={tp.id}>
+                      <td className="py-3 px-5 font-medium text-slate-900">
+                        {pickLocale(locale, tp.name_en, tp.name_hi)}
+                      </td>
+                      <td className="py-3 px-5 text-slate-600 font-mono-num">{tp.weightage_note || '—'}</td>
+                      <td className="py-3 px-5 text-slate-600">{tp.difficulty}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {linkedCourses.length > 0 && (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              {locale === 'hi' ? 'संबंधित ऑनलाइन कोर्स' : 'Related Online Courses'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {linkedCourses.map((c: CourseSummaryItem, idx: number) => {
+                const tone = getCardPalette(c.category_slug || c.slug, idx);
+                return (
+                  <article key={c.id} className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between`}>
+                    <div>
+                      <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                      <div className="p-5 space-y-2">
+                        <p className={`text-xs font-semibold ${tone.bodyLabel}`}>
+                          {c.course_type.toUpperCase()} · {c.level}
+                        </p>
+                        <h3 className="font-display text-base font-bold text-slate-900">
+                          {pickLocale(locale, c.title_en, c.title_hi)}
+                        </h3>
+                        <p className="text-xs text-slate-600 line-clamp-2">
+                          {pickLocale(locale, c.short_description_en, c.short_description_hi)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className={`px-5 py-3 ${tone.footerBg} border-t flex items-center justify-between`}>
+                      <span className="font-mono-num text-sm font-bold text-slate-900">
+                        {c.course_type === 'free' ? (locale === 'hi' ? 'निःशुल्क' : 'Free') : `₹${c.discount_price_inr || c.price_inr}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate({ type: 'course-detail', slug: c.slug })}
+                        className={`text-xs font-bold ${tone.ctaText} inline-flex items-center gap-1 cursor-pointer`}
+                      >
+                        {locale === 'hi' ? 'कोर्स देखें' : 'Preview Course'}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {linkedTestSeries.length > 0 && (
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              {locale === 'hi' ? 'संबंधित टेस्ट सीरीज़' : 'Related Test Series'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {linkedTestSeries.map((ts: TestSeriesItem, idx: number) => {
+                const tone = getCardPalette(ts.exam_slug || ts.slug, idx);
+                return (
+                  <article key={ts.id} className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between`}>
+                    <div>
+                      <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                      <div className="p-5 space-y-1.5">
+                        <p className={`text-xs font-semibold ${tone.bodyLabel}`}>
+                          {pickLocale(locale, ts.exam_name_en, ts.exam_name_hi)} · {ts.test_count ?? 0} Tests
+                        </p>
+                        <h3 className="font-display text-base font-bold text-slate-900">
+                          {pickLocale(locale, ts.title_en, ts.title_hi)}
+                        </h3>
+                      </div>
+                    </div>
+                    <div className={`px-5 py-3 ${tone.footerBg} border-t flex items-center justify-between`}>
+                      <span className="font-mono-num text-sm font-bold text-slate-900">
+                        {ts.is_paid ? `₹${ts.discount_price_inr || ts.price_inr}` : locale === 'hi' ? 'निःशुल्क' : 'Free'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate({ type: 'test-series-detail', slug: ts.slug })}
+                        className={`text-xs font-bold ${tone.ctaText} inline-flex items-center gap-1 cursor-pointer`}
+                      >
+                        {locale === 'hi' ? 'टेस्ट सीरीज़ देखें' : 'View Details'}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

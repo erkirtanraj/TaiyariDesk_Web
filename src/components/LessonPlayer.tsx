@@ -8,17 +8,20 @@ import {
   ExternalLink,
   FileText,
   Lock,
+  MessageSquare,
   Play,
+  Radio,
   ShieldAlert,
   Upload,
   Video,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
 import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
   CourseDetailPayload,
+  CourseQuestionItem,
   CurriculumLesson,
   LessonDetailPayload,
   Locale,
@@ -50,6 +53,20 @@ export function LessonPlayer({ slug, initialLessonId, locale, user, onNavigate }
   const [submissionText, setSubmissionText] = useState('');
   const [submissionFile, setSubmissionFile] = useState<{ name: string; mime: string; base64: string } | null>(null);
   const [submittingAssign, setSubmittingAssign] = useState(false);
+
+  // Notes, speed & Q&A state
+  const [notesLang, setNotesLang] = useState<'en' | 'hi'>(locale);
+  const [audioSpeed, setAudioSpeed] = useState(1);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [lessonQuestions, setLessonQuestions] = useState<CourseQuestionItem[]>([]);
+  const [qText, setQText] = useState('');
+  const [postingQ, setPostingQ] = useState(false);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = audioSpeed;
+    }
+  }, [audioSpeed]);
 
   const loadCourse = useCallback(async () => {
     setLoadingCourse(true);
@@ -98,6 +115,7 @@ export function LessonPlayer({ slug, initialLessonId, locale, user, onNavigate }
     try {
       const res = await apiRequest<LessonDetailPayload>(`/api/student/lessons/${lessonId}`);
       setLessonData(res);
+      setLessonQuestions(res.questions || []);
     } catch (err) {
       setLessonData(null);
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to load this lesson.' });
@@ -423,12 +441,54 @@ export function LessonPlayer({ slug, initialLessonId, locale, user, onNavigate }
                   </div>
                 )}
 
-                {/* Audio Lesson */}
+                {/* Audio Lesson with playback speed */}
                 {lessonData.lesson.lesson_type === 'audio' && lessonData.lesson.external_url && (
-                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
-                    <audio controls className="w-full" src={lessonData.lesson.external_url}>
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                    <audio ref={audioRef} controls className="w-full" src={lessonData.lesson.external_url}>
                       Audio playback not supported by your browser.
                     </audio>
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <span>{locale === 'hi' ? 'गति:' : 'Playback Speed:'}</span>
+                      {[0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => setAudioSpeed(spd)}
+                          className={`px-2 py-0.5 rounded font-mono cursor-pointer ${
+                            audioSpeed === spd ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {spd}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Class Lesson Card */}
+                {lessonData.lesson.lesson_type === 'live' && (
+                  <div className="p-5 bg-red-50/70 border border-red-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <Radio className="w-5 h-5 text-red-600 shrink-0" />
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {locale === 'hi' ? 'लाइव कक्षा सत्र' : 'Live Interactive Class'}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {pickLocale(locale, lessonData.lesson.summary_en, lessonData.lesson.summary_hi)}
+                        </p>
+                      </div>
+                    </div>
+                    {lessonData.lesson.external_url && (
+                      <a
+                        href={lessonData.lesson.external_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg"
+                      >
+                        {locale === 'hi' ? 'लाइव जुड़ें' : 'Join Live Session'} <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -439,17 +499,55 @@ export function LessonPlayer({ slug, initialLessonId, locale, user, onNavigate }
                   </div>
                 )}
 
-                {/* External Resource Link */}
-                {lessonData.lesson.lesson_type === 'external' && lessonData.lesson.external_url && (
-                  <a
-                    href={lessonData.lesson.external_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
-                  >
-                    Open External Study Resource <ExternalLink className="w-4 h-4" />
-                  </a>
+                {/* Bilingual Lesson Notes Tabs */}
+                {(lessonData.lesson.notes_en || lessonData.lesson.notes_hi) && (
+                  <div className="border border-slate-200 rounded-xl p-5 space-y-3 bg-white">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                        {locale === 'hi' ? 'पाठ नोट्स (EN/HI)' : 'Lesson Study Notes'}
+                      </h3>
+                      <div className="flex gap-1">
+                        {(['en', 'hi'] as const).map((ln) => (
+                          <button
+                            key={ln}
+                            type="button"
+                            onClick={() => setNotesLang(ln)}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer ${
+                              notesLang === ln ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {ln === 'en' ? 'English' : 'हिंदी'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                      {notesLang === 'hi'
+                        ? lessonData.lesson.notes_hi || lessonData.lesson.notes_en
+                        : lessonData.lesson.notes_en || lessonData.lesson.notes_hi}
+                    </p>
+                  </div>
                 )}
+
+                {/* External / Downloadable Resource Link */}
+                {(lessonData.lesson.lesson_type === 'external' || lessonData.lesson.lesson_type === 'downloadable') &&
+                  lessonData.lesson.external_url && (
+                    <a
+                      href={lessonData.lesson.external_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                    >
+                      {lessonData.lesson.lesson_type === 'downloadable'
+                        ? locale === 'hi'
+                          ? 'अध्ययन सामग्री डाउनलोड करें'
+                          : 'Download Study Resource'
+                        : locale === 'hi'
+                        ? 'बाहरी संसाधन खोलें'
+                        : 'Open External Study Resource'}
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  )}
 
                 {/* Integrated Phase 2 CBT Practice Test Bridge */}
                 {lessonData.practiceTest && (
@@ -651,6 +749,73 @@ export function LessonPlayer({ slug, initialLessonId, locale, user, onNavigate }
                     )}
                   </div>
                 )}
+
+                {/* Lesson Q&A Discussion */}
+                <div className="border-t border-slate-200 pt-5 space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                    <MessageSquare className="w-4 h-4 text-emerald-700" />
+                    {locale === 'hi' ? 'इस पाठ पर प्रश्न पूछें (Q&A)' : 'Lesson Q&A Discussion'}
+                  </h3>
+                  {user && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!courseData || !lessonData || qText.trim().length < 5) return;
+                        setPostingQ(true);
+                        try {
+                          await apiRequest(`/api/courses/${courseData.course.id}/questions`, {
+                            method: 'POST',
+                            body: { lesson_id: lessonData.lesson.id, question_text: qText.trim() },
+                          });
+                          setQText('');
+                          await loadLesson(lessonData.lesson.id);
+                        } catch (err) {
+                          setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to post question.' });
+                        } finally {
+                          setPostingQ(false);
+                        }
+                      }}
+                      className="flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={qText}
+                        onChange={(e) => setQText(e.target.value)}
+                        placeholder={
+                          locale === 'hi'
+                            ? 'इस पाठ से जुड़ा कोई संदेह लिखें...'
+                            : 'Ask a doubt about this lesson...'
+                        }
+                        className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <button
+                        type="submit"
+                        disabled={postingQ}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer shrink-0"
+                      >
+                        {postingQ ? '...' : locale === 'hi' ? 'भेजें' : 'Post'}
+                      </button>
+                    </form>
+                  )}
+                  {lessonQuestions.length > 0 && (
+                    <div className="divide-y divide-slate-100">
+                      {lessonQuestions.map((lq) => (
+                        <div key={lq.id} className="py-2.5 text-sm space-y-1">
+                          <p className="font-medium text-slate-900">{lq.question_text}</p>
+                          <p className="text-[11px] font-mono text-slate-500">
+                            {lq.user_name || 'Student'} · {lq.created_at.slice(0, 10)}
+                          </p>
+                          {lq.reply_text && (
+                            <p className="pl-3 border-l-2 border-emerald-500 text-xs text-slate-700 bg-emerald-50/60 py-1.5 pr-3 rounded-r">
+                              <span className="font-semibold text-emerald-900">{lq.replied_by_name || 'Faculty'}: </span>
+                              {lq.reply_text}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Lesson Footer Navigation & Complete Action */}

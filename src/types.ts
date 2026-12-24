@@ -83,14 +83,35 @@ export interface SubjectItem {
   id: number;
   exam_id: number;
   slug: string;
+  subject_code?: string;
+  icon_name?: string;
+  image_url?: string;
   name_en: string;
   name_hi: string;
   description_en: string;
   description_hi: string;
   sort_order: number;
+  is_active?: number;
   exam_name_en?: string;
+  exam_slug?: string;
   topic_count?: number;
+  course_count?: number;
+  test_series_count?: number;
   topics?: TopicItem[];
+}
+
+export interface SubjectDetailPayload {
+  subject: SubjectItem;
+  exams: Array<{ id: number; slug: string; name_en: string; name_hi: string }>;
+  topics: TopicItem[];
+  linkedCourses: CourseSummaryItem[];
+  linkedTestSeries: TestSeriesItem[];
+  seo: {
+    title: string;
+    description: string;
+    canonical: string;
+    jsonLd: Record<string, unknown>;
+  };
 }
 
 export interface InstructorItem {
@@ -209,6 +230,8 @@ export interface PublicTestSummary {
   title_en: string;
   title_hi: string;
   test_type: string;
+  instructions_en?: string;
+  instructions_hi?: string;
   duration_seconds: number;
   total_marks: number;
   passing_marks: number;
@@ -218,21 +241,38 @@ export interface PublicTestSummary {
   leaderboard_public?: number;
   starts_at?: string | null;
   ends_at?: string | null;
+  language_mode?: string;
   exam_name_en?: string;
   exam_name_hi?: string;
   question_count: number;
   submission_count: number;
+  has_access?: boolean;
+  attempts_used?: number;
+  max_attempts?: number;
+  remaining_attempts?: number;
+  best_score?: number | null;
+  best_accuracy?: number | null;
+  active_attempt_id?: number | null;
 }
 
 export interface TestSeriesItem {
   id: number;
   category_id: number;
   exam_id: number;
+  subject_id?: number | null;
   slug: string;
+  series_code?: string;
+  series_type?: string;
   title_en: string;
   title_hi: string;
   description_en: string;
   description_hi: string;
+  thumbnail_url?: string;
+  instructor_name?: string;
+  difficulty?: string;
+  passing_percentage?: number;
+  validity_days?: number;
+  language?: string;
   is_paid: number;
   price_inr: number;
   discount_price_inr: number;
@@ -243,7 +283,26 @@ export interface TestSeriesItem {
   category_slug: string;
   category_name_en: string;
   category_name_hi: string;
+  subject_slug?: string | null;
+  subject_name_en?: string | null;
+  subject_name_hi?: string | null;
+  test_count?: number;
+  attempt_count?: number;
+  has_access?: boolean;
+  effective_price_inr?: number;
   tests: PublicTestSummary[];
+}
+
+export interface TestSeriesDetailPayload {
+  series: TestSeriesItem;
+  tests: PublicTestSummary[];
+  offers: CourseOfferItem[];
+  seo: {
+    title: string;
+    description: string;
+    canonical: string;
+    jsonLd: Record<string, unknown>;
+  };
 }
 
 export interface CbtSection {
@@ -458,6 +517,24 @@ export interface StudentExamsHubPayload {
     percentile: number | null;
     created_at: string;
   }>;
+  myTestSeries?: Array<{
+    id: number;
+    slug: string;
+    title_en: string;
+    title_hi: string;
+    series_type: string;
+    thumbnail_url?: string;
+    is_paid: number;
+    validity_days?: number;
+    exam_name_en: string;
+    exam_name_hi: string;
+    access_source: 'purchased' | 'subscription' | 'attempted';
+    access_status: string;
+    expires_at: string | null;
+    total_tests: number;
+    completed_tests: number;
+    remaining_attempts_total: number;
+  }>;
   analytics: {
     totalAttempts: number;
     overallAccuracy: number;
@@ -502,6 +579,67 @@ export interface CourseCategoryItem {
   course_count?: number;
 }
 
+export interface CourseReviewItem {
+  id: number;
+  course_id: number;
+  user_id: number;
+  user_name?: string;
+  rating: number;
+  title?: string;
+  comment?: string;
+  status?: string;
+  created_at: string;
+}
+
+export interface CourseAnnouncementItem {
+  id: number;
+  course_id: number;
+  course_slug?: string;
+  course_title_en?: string;
+  course_title_hi?: string;
+  title_en: string;
+  title_hi: string;
+  body_en: string;
+  body_hi: string;
+  is_pinned: number;
+  created_at: string;
+}
+
+export interface CourseQuestionItem {
+  id: number;
+  course_id: number;
+  lesson_id: number | null;
+  user_id: number;
+  user_name?: string;
+  question_text: string;
+  reply_text?: string | null;
+  replied_by_name?: string | null;
+  replied_at?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface CourseOfferItem {
+  code: string;
+  title_en: string;
+  title_hi: string;
+  discount_type: 'percentage' | 'fixed';
+  discount_value: number;
+  min_order_paise: number;
+  max_discount_paise: number | null;
+  expires_at: string | null;
+}
+
+export interface StudentBookmarkItem {
+  id: number;
+  entity_type: 'course' | 'lesson' | 'test_series' | string;
+  entity_id: number;
+  title_en?: string;
+  title_hi?: string;
+  slug?: string;
+  created_at: string;
+}
+
 export interface CourseSummaryItem {
   id: number;
   category_id: number;
@@ -515,9 +653,13 @@ export interface CourseSummaryItem {
   description_en: string;
   description_hi: string;
   course_type: 'free' | 'paid' | 'subscription';
+  course_format?: string;
   price_inr: number;
   discount_price_inr: number;
   duration_label: string;
+  validity_days?: number;
+  enrollment_capacity?: number;
+  scheduled_publish_at?: string | null;
   language: string;
   level: string;
   what_you_learn: string[];
@@ -525,11 +667,12 @@ export interface CourseSummaryItem {
   features: string[];
   starts_at: string | null;
   ends_at: string | null;
-  status: 'draft' | 'published' | 'archived';
+  status: 'draft' | 'published' | 'unpublished' | 'archived';
   is_featured: number;
   certificate_enabled: number;
   min_completion_percent: number;
   thumbnail_url?: string | null;
+  banner_url?: string | null;
   category_slug: string;
   category_name_en: string;
   category_name_hi: string;
@@ -539,10 +682,18 @@ export interface CourseSummaryItem {
   instructor_name_hi: string;
   instructor_specialization_en?: string;
   instructor_experience_years?: number;
+  subject_count?: number;
+  module_count?: number;
+  chapter_count?: number;
   lesson_count?: number;
+  total_video_seconds?: number;
   enrolled_count?: number;
   material_count?: number;
   live_class_count?: number;
+  rating_avg?: number;
+  review_count?: number;
+  is_bookmarked?: boolean;
+  is_full?: boolean;
   my_enrollment_status?: string | null;
 }
 
@@ -560,6 +711,10 @@ export interface CurriculumLesson {
   is_preview: number;
   is_free: number;
   is_mandatory: number;
+  allow_download?: number;
+  completion_rule?: string;
+  drip_release_at?: string | null;
+  unlock_at?: string | null;
   practice_test_id: number | null;
   sort_order: number;
   can_access?: boolean;
@@ -659,6 +814,16 @@ export interface CourseDetailPayload {
     issued_at: string;
     completion_percent: number;
   } | null;
+  reviews?: CourseReviewItem[];
+  myReview?: CourseReviewItem | null;
+  ratingSummary?: {
+    average: number;
+    count: number;
+  };
+  announcements?: CourseAnnouncementItem[];
+  linkedSubjects?: Array<{ id: number; slug: string; name_en: string; name_hi: string; subject_code?: string }>;
+  offers?: CourseOfferItem[];
+  isBookmarked?: boolean;
   seo: {
     canonicalUrl: string;
     metaTitle: string;
@@ -669,10 +834,52 @@ export interface CourseDetailPayload {
   };
 }
 
+export interface LessonPreviewPayload {
+  lesson: {
+    id: number;
+    course_id: number;
+    title_en: string;
+    title_hi: string;
+    lesson_type: string;
+    summary_en: string;
+    summary_hi: string;
+    content_en: string;
+    content_hi: string;
+    notes_en?: string;
+    notes_hi?: string;
+    duration_seconds: number;
+    allow_download?: number;
+    external_url?: string;
+    course_slug: string;
+    course_title_en: string;
+    course_title_hi: string;
+  };
+  video: {
+    provider: string;
+    video_url: string;
+    embed_url: string;
+    duration_seconds: number;
+    thumbnail_url?: string;
+    security_note?: string;
+  } | null;
+  attachments: Array<{
+    id: number;
+    title_en: string;
+    title_hi: string;
+    material_id: number | null;
+    external_url: string;
+    file_name?: string;
+    file_size_bytes?: number;
+  }>;
+  isPreviewOnly: boolean;
+}
+
 export interface LessonDetailPayload {
   lesson: CurriculumLesson & {
     content_en: string;
     content_hi: string;
+    notes_en?: string;
+    notes_hi?: string;
     external_url: string;
     course_slug: string;
     course_title_en: string;
@@ -684,6 +891,7 @@ export interface LessonDetailPayload {
     subject_title_en: string;
     subject_title_hi: string;
   };
+  questions?: CourseQuestionItem[];
   video: {
     provider: string;
     video_url: string;
@@ -855,6 +1063,20 @@ export interface StudentLmsHubPayload {
     certificatesCount: number;
     totalStudyMinutes: number;
   };
+  bookmarks?: StudentBookmarkItem[];
+  announcements?: CourseAnnouncementItem[];
+  incompleteChapters?: Array<{
+    course_id: number;
+    course_slug: string;
+    course_title_en: string;
+    course_title_hi: string;
+    chapter_id: number;
+    chapter_title_en: string;
+    chapter_title_hi: string;
+    total_lessons: number;
+    completed_lessons: number;
+    next_lesson_id: number | null;
+  }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -867,7 +1089,29 @@ export type MonetizedProductType =
   | 'mock_test'
   | 'pdf_material'
   | 'material_bundle'
-  | 'subscription_plan';
+  | 'subscription_plan'
+  | 'course_bundle';
+
+export interface CourseBundleItem {
+  id: number;
+  slug: string;
+  title_en: string;
+  title_hi: string;
+  description_en: string;
+  description_hi: string;
+  thumbnail_url?: string;
+  price_paise: number;
+  discount_price_paise: number;
+  validity_days: number;
+  is_active: number;
+  is_featured: number;
+  course_ids?: number[];
+  test_series_ids?: number[];
+  individual_total_inr?: number;
+  has_access?: boolean;
+  courses?: Array<{ course_id: number; slug: string; title_en: string; title_hi: string; price_inr: number; discount_price_inr: number }>;
+  testSeries?: Array<{ test_series_id: number; slug: string; title_en: string; title_hi: string; price_inr: number; discount_price_inr: number }>;
+}
 
 export interface PaymentPublicConfig {
   gateway: {
@@ -1181,6 +1425,7 @@ export interface AdminFinanceOverviewPayload {
   }>;
   orders: FinanceOrderRow[];
   plans: SubscriptionPlanItem[];
+  courseBundles?: CourseBundleItem[];
   coupons: Array<{
     id: number;
     code: string;

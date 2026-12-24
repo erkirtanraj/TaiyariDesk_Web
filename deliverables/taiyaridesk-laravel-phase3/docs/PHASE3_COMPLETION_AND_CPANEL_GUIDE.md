@@ -94,3 +94,10 @@ If any post-deployment issue occurs:
 1. Switch back to the previous release commit (`git checkout main`).
 2. Roll back only the Phase 3 migration (`php artisan migrate:rollback --step=1`), or restore `~/backups/taiyaridesk_pre_phase3_*.sql` to preserve 100% of Phase 1 and Phase 2 data.
 3. Clear caches (`php artisan optimize:clear`).
+
+
+## Master LMS Upgrade Schema & Route Sync Notes
+- **Subjects (`subjects`)**: added `subject_code`, `icon_name`, `image_url`, plus many-to-many pivot table `course_subject_links(course_id, subject_id)`.
+- **Courses & Hierarchy (`courses`, `course_subjects`, `course_modules`, `course_chapters`, `lessons`)**: added `course_code`, `banner_url`, `course_format`, `validity_days`, `enrollment_capacity`, `scheduled_publish_at`, `drip_release_at`, `allow_download`, `notes_en`, `notes_hi`; supports all 10 lesson types including `live` and `downloadable`.
+- **Engagement Tables**: added `course_reviews`, `course_announcements`, `student_bookmarks`, and `course_questions` (student Q&A with instructor replies).
+- **SEO & Public Preview**: added `/api/public/subjects`, `/api/public/subjects/:slug`, `/api/public/courses/:slug/preview/:lessonId`, `/api/public/sitemap.xml`, `/robots.txt`, and `?preview=1` sample PDF gating on protected vault downloads.

@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  Bookmark,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -21,6 +22,7 @@ import {
   Play,
   Shield,
   Target,
+  Trash2,
   User,
   Video,
 } from 'lucide-react';
@@ -354,6 +356,17 @@ export function StudentDashboard({
   const handleMarkRead = async (id: number) => {
     await apiRequest(`/api/student/notifications/${id}/read`, { method: 'POST' });
     await loadDashboard();
+  };
+
+  const handleToggleBookmark = async (itemType: string, itemId: number) => {
+    try {
+      await apiRequest(`/api/student/bookmarks?item_type=${encodeURIComponent(itemType)}&item_id=${encodeURIComponent(String(itemId))}`, {
+        method: 'DELETE',
+      });
+      await loadDashboard();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to update bookmark.' });
+    }
   };
 
   const handleChangePassword = async (e: FormEvent) => {
@@ -924,6 +937,104 @@ export function StudentDashboard({
                   </div>
                 </section>
               )}
+
+              {lmsHub && lmsHub.incompleteChapters && lmsHub.incompleteChapters.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-base font-bold text-slate-900">
+                    {locale === 'hi' ? 'अधूरे अध्याय (जारी रखें)' : 'Incomplete Chapters — Pick Up Next'}
+                  </h2>
+                  <div className="divide-y divide-slate-100">
+                    {lmsHub.incompleteChapters.slice(0, 6).map((ch) => (
+                      <div key={`${ch.course_id}-${ch.chapter_id}`} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-900 truncate">
+                            {pickLocale(locale, ch.chapter_title_en, ch.chapter_title_hi)}
+                          </p>
+                          <p className="text-xs text-slate-500 font-mono-num">
+                            {pickLocale(locale, ch.course_title_en, ch.course_title_hi)} · {ch.completed_lessons}/{ch.total_lessons}{' '}
+                            {locale === 'hi' ? 'पाठ' : 'lessons'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              type: 'learn',
+                              slug: ch.course_slug,
+                              lessonId: ch.next_lesson_id ?? undefined,
+                            })
+                          }
+                          className="text-xs font-semibold text-blue-700 hover:underline shrink-0 cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'जारी रखें →' : 'Continue →'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {lmsHub && lmsHub.announcements && lmsHub.announcements.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-blue-700" />
+                    {locale === 'hi' ? 'कोर्स घोषणाएं' : 'Course Announcements'}
+                  </h2>
+                  <div className="space-y-3">
+                    {lmsHub.announcements.map((a) => (
+                      <div key={a.id} className="p-3.5 rounded-lg bg-blue-50/50 border border-blue-200/70 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-blue-800">
+                            {pickLocale(locale, a.course_title_en || '', a.course_title_hi || '')}
+                          </span>
+                          <span className="font-mono text-slate-500">{a.created_at.slice(0, 10)}</span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900">{pickLocale(locale, a.title_en, a.title_hi)}</p>
+                        <p className="text-xs text-slate-700">{pickLocale(locale, a.body_en, a.body_hi)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {lmsHub && lmsHub.bookmarks && lmsHub.bookmarks.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                  <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Bookmark className="w-4 h-4 text-amber-600" />
+                    {locale === 'hi' ? 'मेरे बुकमार्क' : 'Saved Bookmarks'} ({lmsHub.bookmarks.length})
+                  </h2>
+                  <div className="divide-y divide-slate-100">
+                    {lmsHub.bookmarks.map((bm) => (
+                      <div key={bm.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (bm.entity_type === 'course' && bm.slug) {
+                                onNavigate({ type: 'course-detail', slug: bm.slug });
+                              } else if (bm.entity_type === 'test_series' && bm.slug) {
+                                onNavigate({ type: 'test-series-detail', slug: bm.slug });
+                              }
+                            }}
+                            className="font-medium text-blue-800 hover:underline truncate text-left cursor-pointer"
+                          >
+                            {pickLocale(locale, bm.title_en || `#${bm.entity_id}`, bm.title_hi || bm.title_en || `#${bm.entity_id}`)}
+                          </button>
+                          <p className="text-xs text-slate-500 uppercase font-mono">{bm.entity_type.replace('_', ' ')}</p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Remove bookmark"
+                          onClick={() => handleToggleBookmark(bm.entity_type, bm.entity_id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           ) : tab === 'live-assignments' ? (
             <div className="space-y-6">
@@ -1130,26 +1241,64 @@ export function StudentDashboard({
               </section>
             </div>
           ) : tab === 'tests' ? (
-            <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-xl font-bold text-slate-900">
-                    Available CBT Mock Tests
+            <div className="space-y-6">
+              {hub?.myTestSeries && hub.myTestSeries.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    {locale === 'hi' ? 'मेरी टेस्ट सीरीज़' : 'My Test Series'}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Launch directly into the distraction-free bilingual CBT examination interface.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate({ type: 'test-series' })}
-                  className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
-                >
-                  Open Full Test Series Directory →
-                </button>
-              </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {hub.myTestSeries.map((ts) => (
+                      <div key={ts.id} className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-blue-700">
+                            {pickLocale(locale, ts.exam_name_en, ts.exam_name_hi)}
+                          </span>
+                          <span className="font-mono uppercase text-emerald-700 font-bold">
+                            {ts.access_source}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-base font-bold text-slate-900">
+                          {pickLocale(locale, ts.title_en, ts.title_hi)}
+                        </h3>
+                        <p className="text-xs text-slate-600 font-mono-num">
+                          {ts.completed_tests}/{ts.total_tests} completed · {ts.remaining_attempts_total} attempts left
+                          {ts.expires_at ? ` · Valid till ${ts.expires_at.slice(0, 10)}` : ''}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate({ type: 'test-series-detail', slug: ts.slug })}
+                          className="text-xs font-semibold text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'टेस्ट सीरीज़ खोलें' : 'Open Series'}
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-slate-900">
+                      Available CBT Mock Tests
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Launch directly into the distraction-free bilingual CBT examination interface.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ type: 'test-series' })}
+                    className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                  >
+                    Open Full Test Series Directory →
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {freeMocks.map((test) => (
                   <div
                     key={test.id}
@@ -1179,8 +1328,9 @@ export function StudentDashboard({
                     </button>
                   </div>
                 ))}
-              </div>
-            </section>
+                </div>
+              </section>
+            </div>
           ) : tab === 'history' ? (
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
               <h2 className="font-display text-xl font-bold text-slate-900">

@@ -66,3 +66,8 @@ Schedule daily subscription expiry sweeps (`subscriptions:expire`) and pending-o
   php artisan migrate:rollback --step=1
   mysql -u dbuser -p taiyaridesk_db < backup_before_phase4_YYYY-MM-DD.sql
   ```
+
+
+## Master LMS Upgrade Schema & Route Sync Notes
+- **Test Series Metadata (`test_series`)**: added `subject_id`, `series_code`, `series_type`, `thumbnail_url`, `instructor_name`, `difficulty`, `passing_percentage`, `validity_days`, `language`, `updated_at`; added `/api/public/test-series/:slug` and admin `PUT/duplicate/DELETE`.
+- **Course + Test Series Combo Bundles**: added `course_bundles`, `course_bundle_courses`, and `course_bundle_test_series` with product type `course_bundle` integrated into cart pricing, transactional Razorpay settlement, and automatic refund entitlement revocation.

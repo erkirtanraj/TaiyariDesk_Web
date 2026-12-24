@@ -93,11 +93,19 @@ export function initializePhase2Schema(db: DatabaseSync): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       category_id INTEGER NOT NULL,
       exam_id INTEGER NOT NULL,
+      subject_id INTEGER DEFAULT NULL,
       slug TEXT NOT NULL UNIQUE,
+      series_code TEXT DEFAULT '',
+      series_type TEXT NOT NULL DEFAULT 'full_mock',
       title_en TEXT NOT NULL,
       title_hi TEXT NOT NULL,
       description_en TEXT DEFAULT '',
       description_hi TEXT DEFAULT '',
+      thumbnail_url TEXT DEFAULT '',
+      instructor_name TEXT DEFAULT '',
+      difficulty TEXT NOT NULL DEFAULT 'Medium',
+      passing_percentage REAL NOT NULL DEFAULT 35,
+      validity_days INTEGER NOT NULL DEFAULT 365,
       language TEXT NOT NULL DEFAULT 'Bilingual (EN/HI)',
       is_paid INTEGER NOT NULL DEFAULT 0,
       price_inr INTEGER NOT NULL DEFAULT 0,
@@ -107,6 +115,7 @@ export function initializePhase2Schema(db: DatabaseSync): void {
       status TEXT NOT NULL DEFAULT 'published',
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT '',
       FOREIGN KEY (category_id) REFERENCES exam_categories(id) ON DELETE CASCADE,
       FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE
     );
@@ -251,6 +260,25 @@ export function initializePhase2Schema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_results_user ON test_results(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_leaderboard_test_rank ON leaderboard_entries(test_id, rank_position ASC);
   `);
+
+  // Idempotent migration for existing Phase 2 databases
+  const tsCols = db.prepare('PRAGMA table_info(test_series)').all() as Array<{ name: string }>;
+  const missingTsCols: Array<[string, string]> = [
+    ['subject_id', 'INTEGER DEFAULT NULL'],
+    ['series_code', "TEXT DEFAULT ''"],
+    ['series_type', "TEXT NOT NULL DEFAULT 'full_mock'"],
+    ['thumbnail_url', "TEXT DEFAULT ''"],
+    ['instructor_name', "TEXT DEFAULT ''"],
+    ['difficulty', "TEXT NOT NULL DEFAULT 'Medium'"],
+    ['passing_percentage', 'REAL NOT NULL DEFAULT 35'],
+    ['validity_days', 'INTEGER NOT NULL DEFAULT 365'],
+    ['updated_at', "TEXT DEFAULT ''"],
+  ];
+  for (const [col, def] of missingTsCols) {
+    if (!tsCols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE test_series ADD COLUMN ${col} ${def}`);
+    }
+  }
 }
 
 export function seedPhase2Database(db: DatabaseSync): void {

@@ -510,6 +510,35 @@ function resolveAuthoritativeProduct(
     };
   }
 
+  if (productType === 'course_bundle') {
+    const cb = db
+      .prepare(
+        `SELECT id, title_en, title_hi, price_paise, discount_price_paise, tax_rate_bps, validity_days
+         FROM course_bundles WHERE id = ? AND is_active = 1`
+      )
+      .get(productId) as
+      | {
+          id: number;
+          title_en: string;
+          title_hi: string;
+          price_paise: number;
+          discount_price_paise: number;
+          tax_rate_bps: number;
+          validity_days: number;
+        }
+      | undefined;
+    if (!cb) return null;
+    const effective = cb.discount_price_paise > 0 && cb.discount_price_paise < cb.price_paise ? cb.discount_price_paise : cb.price_paise;
+    return {
+      title_en: cb.title_en,
+      title_hi: cb.title_hi,
+      unit_price_paise: effective,
+      tax_rate_bps: cb.tax_rate_bps || Number(getSetting('gst_default_rate_bps', '0')) || 0,
+      validity_days: cb.validity_days ?? 365,
+      max_downloads: null,
+    };
+  }
+
   return null;
 }
 
@@ -1002,6 +1031,48 @@ function settlePaidOrderTransactionally(params: {
             `आपकी ${plan.name_hi} योजना ${subExpiresAt.slice(0, 10)} तक सक्रिय है।`
           );
         }
+      } else if (item.product_type === 'course_bundle') {
+        const bundleCourses = db
+          .prepare('SELECT course_id FROM course_bundle_courses WHERE bundle_id = ?')
+          .all(item.product_id) as Array<{ course_id: number }>;
+        for (const bc of bundleCourses) {
+          enrollStudentInCourse({
+            userId,
+            courseId: bc.course_id,
+            enrollmentType: 'paid',
+            paymentReference: params.gatewayPaymentId,
+            amountPaidInr: 0,
+            expiresAt,
+            notes: `Combo bundle #${item.product_id} (order ${order.order_number})`,
+          });
+        }
+
+        const bundleSeries = db
+          .prepare('SELECT test_series_id FROM course_bundle_test_series WHERE bundle_id = ?')
+          .all(item.product_id) as Array<{ test_series_id: number }>;
+        for (const bs of bundleSeries) {
+          db.prepare(
+            `INSERT INTO user_product_entitlements
+             (user_id, order_id, product_type, product_id, status, starts_at, expires_at, updated_at)
+             VALUES (?, ?, 'test_series', ?, 'active', datetime('now'), ?, datetime('now'))
+             ON CONFLICT(user_id, product_type, product_id) DO UPDATE SET
+               order_id = excluded.order_id,
+               status = 'active',
+               expires_at = excluded.expires_at,
+               updated_at = datetime('now')`
+          ).run(userId, params.orderId, bs.test_series_id, expiresAt);
+        }
+
+        db.prepare(
+          `INSERT INTO user_product_entitlements
+           (user_id, order_id, product_type, product_id, status, starts_at, expires_at, updated_at)
+           VALUES (?, ?, 'course_bundle', ?, 'active', datetime('now'), ?, datetime('now'))
+           ON CONFLICT(user_id, product_type, product_id) DO UPDATE SET
+             order_id = excluded.order_id,
+             status = 'active',
+             expires_at = excluded.expires_at,
+             updated_at = datetime('now')`
+        ).run(userId, params.orderId, item.product_id, expiresAt);
       }
     }
 
@@ -1221,6 +1292,57 @@ export function createPhase4Router() {
     });
   });
 
+  router.get('/public/store/bundles', (req: AuthedRequest, res) => {
+    const db = getDb();
+    const user = resolveBearerUser(req);
+    const bundles = db
+      .prepare('SELECT * FROM course_bundles WHERE is_active = 1 ORDER BY is_featured DESC, id DESC')
+      .all() as Array<Record<string, unknown>>;
+
+    const courseLinks = db
+      .prepare(
+        `SELECT cbc.bundle_id, c.id as course_id, c.slug, c.title_en, c.title_hi, c.price_inr, c.discount_price_inr, c.thumbnail_url
+         FROM course_bundle_courses cbc
+         INNER JOIN courses c ON c.id = cbc.course_id`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    const seriesLinks = db
+      .prepare(
+        `SELECT cbts.bundle_id, ts.id as test_series_id, ts.slug, ts.title_en, ts.title_hi, ts.price_inr, ts.discount_price_inr
+         FROM course_bundle_test_series cbts
+         INNER JOIN test_series ts ON ts.id = cbts.test_series_id`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    const enriched = bundles.map((b) => {
+      const bid = Number(b.id);
+      const courses = courseLinks.filter((cl) => Number(cl.bundle_id) === bid);
+      const testSeries = seriesLinks.filter((sl) => Number(sl.bundle_id) === bid);
+      const individualTotalInr =
+        courses.reduce((acc, c) => acc + Number((Number(c.discount_price_inr) > 0 && Number(c.discount_price_inr) < Number(c.price_inr)) ? c.discount_price_inr : c.price_inr || 0), 0) +
+        testSeries.reduce((acc, ts) => acc + Number((Number(ts.discount_price_inr) > 0 && Number(ts.discount_price_inr) < Number(ts.price_inr)) ? ts.discount_price_inr : ts.price_inr || 0), 0);
+      const owned = user
+        ? Boolean(
+            db
+              .prepare(
+                "SELECT id FROM user_product_entitlements WHERE user_id = ? AND product_type = 'course_bundle' AND product_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > datetime('now'))"
+              )
+              .get(user.id, bid)
+          )
+        : false;
+      return {
+        ...b,
+        courses,
+        testSeries,
+        individual_total_inr: individualTotalInr,
+        has_access: owned,
+      };
+    });
+
+    return res.json({ bundles: enriched });
+  });
+
   // =========================================================================
   // 2. UNIFIED SHOPPING CART (COURSES, TEST SERIES, TESTS, PDFS, PLANS)
   // =========================================================================
@@ -1244,6 +1366,7 @@ export function createPhase4Router() {
       'pdf_material',
       'material_bundle',
       'subscription_plan',
+      'course_bundle',
     ];
     if (!validTypes.includes(product_type)) {
       return res.status(400).json({ error: 'Unsupported product type.' });
@@ -2330,6 +2453,16 @@ export function createPhase4Router() {
     const gw = getGatewayRuntimeConfig();
     const tax = getTaxConfig();
 
+    const courseBundles = db
+      .prepare('SELECT * FROM course_bundles ORDER BY id DESC')
+      .all() as Array<Record<string, unknown>>;
+    const cbCourses = db
+      .prepare('SELECT bundle_id, course_id FROM course_bundle_courses')
+      .all() as Array<{ bundle_id: number; course_id: number }>;
+    const cbSeries = db
+      .prepare('SELECT bundle_id, test_series_id FROM course_bundle_test_series')
+      .all() as Array<{ bundle_id: number; test_series_id: number }>;
+
     return res.json({
       kpis: {
         ...kpis,
@@ -2340,6 +2473,11 @@ export function createPhase4Router() {
       revenueByProduct,
       orders,
       plans,
+      courseBundles: courseBundles.map((cb) => ({
+        ...cb,
+        course_ids: cbCourses.filter((x) => x.bundle_id === Number(cb.id)).map((x) => x.course_id),
+        test_series_ids: cbSeries.filter((x) => x.bundle_id === Number(cb.id)).map((x) => x.test_series_id),
+      })),
       coupons,
       refundRequests,
       referralRewards,
@@ -2577,6 +2715,124 @@ export function createPhase4Router() {
     return res.json({ ok: true });
   });
 
+  router.get('/admin/finance/bundles', ...requireFinanceAdmin, (_req, res) => {
+    const db = getDb();
+    const bundles = db.prepare('SELECT * FROM course_bundles ORDER BY id DESC').all() as Array<Record<string, unknown>>;
+    const cbCourses = db.prepare('SELECT bundle_id, course_id FROM course_bundle_courses').all() as Array<{ bundle_id: number; course_id: number }>;
+    const cbSeries = db.prepare('SELECT bundle_id, test_series_id FROM course_bundle_test_series').all() as Array<{ bundle_id: number; test_series_id: number }>;
+    return res.json({
+      bundles: bundles.map((cb) => ({
+        ...cb,
+        course_ids: cbCourses.filter((x) => x.bundle_id === Number(cb.id)).map((x) => x.course_id),
+        test_series_ids: cbSeries.filter((x) => x.bundle_id === Number(cb.id)).map((x) => x.test_series_id),
+      })),
+    });
+  });
+
+  router.post('/admin/finance/bundles', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
+    const b = req.body || {};
+    const titleEn = String(b.title_en || '').trim();
+    const titleHi = String(b.title_hi || titleEn).trim();
+    if (titleEn.length < 4) return res.status(400).json({ error: 'Bundle title (min 4 chars) is required.' });
+    const courseIds: number[] = Array.isArray(b.course_ids) ? b.course_ids.map(Number).filter(Boolean) : [];
+    const seriesIds: number[] = Array.isArray(b.test_series_ids) ? b.test_series_ids.map(Number).filter(Boolean) : [];
+    if (courseIds.length === 0 && seriesIds.length === 0) {
+      return res.status(400).json({ error: 'Select at least one course or test series for the bundle.' });
+    }
+    const slug =
+      String(b.slug || titleEn)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') + `-${Date.now().toString().slice(-4)}`;
+
+    const db = getDb();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const ins = db
+        .prepare(
+          `INSERT INTO course_bundles
+           (slug, title_en, title_hi, description_en, description_hi, thumbnail_url,
+            price_paise, discount_price_paise, validity_days, is_active, is_featured)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          slug,
+          titleEn,
+          titleHi,
+          String(b.description_en || '').trim(),
+          String(b.description_hi || b.description_en || '').trim(),
+          String(b.thumbnail_url || '').trim(),
+          Math.max(100, Math.round(Number(b.price_paise) || 99900)),
+          Math.max(0, Math.round(Number(b.discount_price_paise) || 0)),
+          Math.max(1, Math.round(Number(b.validity_days) || 365)),
+          b.is_active === false ? 0 : 1,
+          b.is_featured ? 1 : 0
+        );
+      const bundleId = Number(ins.lastInsertRowid);
+      const insC = db.prepare('INSERT OR IGNORE INTO course_bundle_courses (bundle_id, course_id) VALUES (?, ?)');
+      for (const cid of courseIds) insC.run(bundleId, cid);
+      const insTs = db.prepare('INSERT OR IGNORE INTO course_bundle_test_series (bundle_id, test_series_id) VALUES (?, ?)');
+      for (const sid of seriesIds) insTs.run(bundleId, sid);
+      db.exec('COMMIT');
+      return res.status(201).json({ id: bundleId, slug });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create combo bundle.' });
+    }
+  });
+
+  router.put('/admin/finance/bundles/:id', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM course_bundles WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) return res.status(404).json({ error: 'Combo bundle not found.' });
+    const b = req.body || {};
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `UPDATE course_bundles SET
+          title_en = ?, title_hi = ?, description_en = ?, description_hi = ?, thumbnail_url = ?,
+          price_paise = ?, discount_price_paise = ?, validity_days = ?, is_active = ?, is_featured = ?
+         WHERE id = ?`
+      ).run(
+        String(b.title_en ?? existing.title_en).trim(),
+        String(b.title_hi ?? existing.title_hi).trim(),
+        String(b.description_en ?? existing.description_en ?? '').trim(),
+        String(b.description_hi ?? existing.description_hi ?? '').trim(),
+        String(b.thumbnail_url ?? existing.thumbnail_url ?? '').trim(),
+        Math.max(100, Math.round(Number(b.price_paise ?? existing.price_paise ?? 99900))),
+        Math.max(0, Math.round(Number(b.discount_price_paise ?? existing.discount_price_paise ?? 0))),
+        Math.max(1, Math.round(Number(b.validity_days ?? existing.validity_days ?? 365))),
+        b.is_active !== undefined ? (b.is_active ? 1 : 0) : Number(existing.is_active ?? 1),
+        b.is_featured !== undefined ? (b.is_featured ? 1 : 0) : Number(existing.is_featured ?? 0),
+        id
+      );
+      if (Array.isArray(b.course_ids)) {
+        db.prepare('DELETE FROM course_bundle_courses WHERE bundle_id = ?').run(id);
+        const insC = db.prepare('INSERT OR IGNORE INTO course_bundle_courses (bundle_id, course_id) VALUES (?, ?)');
+        for (const cid of b.course_ids.map(Number).filter(Boolean)) insC.run(id, cid);
+      }
+      if (Array.isArray(b.test_series_ids)) {
+        db.prepare('DELETE FROM course_bundle_test_series WHERE bundle_id = ?').run(id);
+        const insTs = db.prepare('INSERT OR IGNORE INTO course_bundle_test_series (bundle_id, test_series_id) VALUES (?, ?)');
+        for (const sid of b.test_series_ids.map(Number).filter(Boolean)) insTs.run(id, sid);
+      }
+      db.exec('COMMIT');
+      return res.json({ ok: true, id });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update combo bundle.' });
+    }
+  });
+
+  router.delete('/admin/finance/bundles/:id', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    db.prepare('DELETE FROM course_bundles WHERE id = ?').run(id);
+    return res.json({ ok: true });
+  });
+
   router.post('/admin/finance/referrals/:rewardId/review', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
     const db = getDb();
     const rewardId = Number(req.params.rewardId);
@@ -2799,6 +3055,17 @@ export function createPhase4Router() {
                SET status = 'refunded', refund_status = 'refunded', updated_at = datetime('now')
                WHERE user_id = ? AND course_id = ?`
             ).run(rr.user_id, it.product_id);
+          } else if (it.product_type === 'course_bundle') {
+            const bundledCourses = db
+              .prepare('SELECT course_id FROM course_bundle_courses WHERE bundle_id = ?')
+              .all(it.product_id) as Array<{ course_id: number }>;
+            for (const bc of bundledCourses) {
+              db.prepare(
+                `UPDATE course_enrollments
+                 SET status = 'refunded', refund_status = 'refunded', updated_at = datetime('now')
+                 WHERE user_id = ? AND course_id = ?`
+              ).run(rr.user_id, bc.course_id);
+            }
           }
         }
         db.prepare(

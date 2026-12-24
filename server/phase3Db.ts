@@ -47,9 +47,13 @@ export function initializePhase3Schema(db: DatabaseSync): void {
       thumbnail_url TEXT DEFAULT '',
       banner_url TEXT DEFAULT '',
       course_type TEXT NOT NULL DEFAULT 'free',
+      course_format TEXT NOT NULL DEFAULT 'recorded',
       price_inr REAL NOT NULL DEFAULT 0,
       discount_price_inr REAL NOT NULL DEFAULT 0,
       duration_label TEXT DEFAULT '12 Weeks',
+      validity_days INTEGER DEFAULT NULL,
+      enrollment_capacity INTEGER DEFAULT NULL,
+      scheduled_publish_at TEXT DEFAULT NULL,
       language TEXT NOT NULL DEFAULT 'bilingual',
       level TEXT NOT NULL DEFAULT 'Beginner',
       what_you_learn_json TEXT DEFAULT '[]',
@@ -86,9 +90,20 @@ export function initializePhase3Schema(db: DatabaseSync): void {
       FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS course_subject_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL,
+      subject_id INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(course_id, subject_id),
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+      FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS course_subjects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       course_id INTEGER NOT NULL,
+      canonical_subject_id INTEGER DEFAULT NULL,
       title_en TEXT NOT NULL,
       title_hi TEXT NOT NULL,
       description_en TEXT DEFAULT '',
@@ -101,10 +116,17 @@ export function initializePhase3Schema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS course_modules (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       subject_id INTEGER NOT NULL,
+      module_number INTEGER NOT NULL DEFAULT 1,
       title_en TEXT NOT NULL,
       title_hi TEXT NOT NULL,
       description_en TEXT DEFAULT '',
       description_hi TEXT DEFAULT '',
+      thumbnail_url TEXT DEFAULT '',
+      estimated_minutes INTEGER NOT NULL DEFAULT 60,
+      learning_objectives_json TEXT DEFAULT '[]',
+      prerequisites_text TEXT DEFAULT '',
+      is_free_preview INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'published',
       sort_order INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (subject_id) REFERENCES course_subjects(id) ON DELETE CASCADE
@@ -113,10 +135,16 @@ export function initializePhase3Schema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS course_chapters (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       module_id INTEGER NOT NULL,
+      chapter_number INTEGER NOT NULL DEFAULT 1,
       title_en TEXT NOT NULL,
       title_hi TEXT NOT NULL,
       description_en TEXT DEFAULT '',
       description_hi TEXT DEFAULT '',
+      thumbnail_url TEXT DEFAULT '',
+      estimated_minutes INTEGER NOT NULL DEFAULT 30,
+      learning_objectives_json TEXT DEFAULT '[]',
+      is_free_preview INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'published',
       sort_order INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (module_id) REFERENCES course_modules(id) ON DELETE CASCADE
@@ -134,10 +162,15 @@ export function initializePhase3Schema(db: DatabaseSync): void {
       summary_hi TEXT DEFAULT '',
       content_en TEXT DEFAULT '',
       content_hi TEXT DEFAULT '',
+      notes_en TEXT DEFAULT '',
+      notes_hi TEXT DEFAULT '',
       duration_seconds INTEGER NOT NULL DEFAULT 600,
       is_preview INTEGER NOT NULL DEFAULT 0,
       is_free INTEGER NOT NULL DEFAULT 0,
       is_mandatory INTEGER NOT NULL DEFAULT 1,
+      allow_download INTEGER NOT NULL DEFAULT 0,
+      completion_rule TEXT NOT NULL DEFAULT 'view_or_complete',
+      drip_release_at TEXT DEFAULT NULL,
       practice_test_id INTEGER DEFAULT NULL,
       external_url TEXT DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 1,
@@ -434,7 +467,94 @@ export function initializePhase3Schema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_submissions_assign_user ON assignment_submissions(assignment_id, user_id);
     CREATE INDEX IF NOT EXISTS idx_live_classes_course_date ON live_classes(course_id, scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_certificates_number ON certificates(certificate_number);
+
+    CREATE TABLE IF NOT EXISTS course_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      rating INTEGER NOT NULL DEFAULT 5,
+      title TEXT DEFAULT '',
+      comment TEXT DEFAULT '',
+      is_approved INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(course_id, user_id),
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS course_announcements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL,
+      author_user_id INTEGER DEFAULT NULL,
+      title_en TEXT NOT NULL,
+      title_hi TEXT NOT NULL,
+      body_en TEXT NOT NULL,
+      body_hi TEXT DEFAULT '',
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS student_bookmarks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      item_type TEXT NOT NULL,
+      item_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, item_type, item_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS course_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL,
+      lesson_id INTEGER DEFAULT NULL,
+      user_id INTEGER NOT NULL,
+      question_text TEXT NOT NULL,
+      answer_text TEXT DEFAULT '',
+      answered_by INTEGER DEFAULT NULL,
+      answered_at TEXT DEFAULT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+      FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL
+    );
   `);
+
+  // Idempotent column migrations for existing Phase 3 LMS databases
+  const ensureCol = (table: string, col: string, def: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    }
+  };
+  ensureCol('courses', 'course_format', "TEXT NOT NULL DEFAULT 'recorded'");
+  ensureCol('courses', 'validity_days', 'INTEGER DEFAULT NULL');
+  ensureCol('courses', 'enrollment_capacity', 'INTEGER DEFAULT NULL');
+  ensureCol('courses', 'scheduled_publish_at', 'TEXT DEFAULT NULL');
+  ensureCol('course_subjects', 'canonical_subject_id', 'INTEGER DEFAULT NULL');
+  ensureCol('course_modules', 'module_number', 'INTEGER NOT NULL DEFAULT 1');
+  ensureCol('course_modules', 'thumbnail_url', "TEXT DEFAULT ''");
+  ensureCol('course_modules', 'estimated_minutes', 'INTEGER NOT NULL DEFAULT 60');
+  ensureCol('course_modules', 'learning_objectives_json', "TEXT DEFAULT '[]'");
+  ensureCol('course_modules', 'prerequisites_text', "TEXT DEFAULT ''");
+  ensureCol('course_modules', 'is_free_preview', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('course_modules', 'status', "TEXT NOT NULL DEFAULT 'published'");
+  ensureCol('course_chapters', 'chapter_number', 'INTEGER NOT NULL DEFAULT 1');
+  ensureCol('course_chapters', 'thumbnail_url', "TEXT DEFAULT ''");
+  ensureCol('course_chapters', 'estimated_minutes', 'INTEGER NOT NULL DEFAULT 30');
+  ensureCol('course_chapters', 'learning_objectives_json', "TEXT DEFAULT '[]'");
+  ensureCol('course_chapters', 'is_free_preview', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('course_chapters', 'status', "TEXT NOT NULL DEFAULT 'published'");
+  ensureCol('lessons', 'allow_download', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('lessons', 'completion_rule', "TEXT NOT NULL DEFAULT 'view_or_complete'");
+  ensureCol('lessons', 'drip_release_at', 'TEXT DEFAULT NULL');
+  ensureCol('lessons', 'notes_en', "TEXT DEFAULT ''");
+  ensureCol('lessons', 'notes_hi', "TEXT DEFAULT ''");
 }
 
 function writeSeededPrivatePdf(fileKey: string, title: string, examLabel: string, subjectLabel: string, keyPoints: string[]): number {
@@ -1259,4 +1379,32 @@ export function seedPhase3Database(db: DatabaseSync): void {
     ).lastInsertRowid
   );
   insAttach.run(c4L1, 'JPSC CNT & SPT Protected Revision Digest (PDF)', 'जेपीएससी सीएनटी एवं एसपीटी सुरक्षित रिवीज़न पीडीएफ', m4Id, '', 1);
+
+  // Link seeded courses to canonical exam subjects & add sample pinned announcement
+  try {
+    const allCourses = db.prepare('SELECT id, exam_id FROM courses').all() as Array<{ id: number; exam_id: number | null }>;
+    const insLink = db.prepare('INSERT OR IGNORE INTO course_subject_links (course_id, subject_id, sort_order) VALUES (?, ?, ?)');
+    for (const c of allCourses) {
+      if (!c.exam_id) continue;
+      const examSubjs = db
+        .prepare('SELECT id FROM subjects WHERE exam_id = ? ORDER BY sort_order ASC, id ASC LIMIT 4')
+        .all(c.exam_id) as Array<{ id: number }>;
+      examSubjs.forEach((s, idx) => insLink.run(c.id, s.id, idx + 1));
+    }
+    const annCount = (db.prepare('SELECT COUNT(*) as c FROM course_announcements').get() as { c: number }).c;
+    if (annCount === 0 && allCourses.length > 0) {
+      db.prepare(
+        `INSERT INTO course_announcements (course_id, title_en, title_hi, body_en, body_hi, is_pinned)
+         VALUES (?, ?, ?, ?, ?, 1)`
+      ).run(
+        c1Id,
+        '2027 Batch Orientation & Weekly Bilingual Mock Schedule',
+        '2027 बैच ओरिएंटेशन और साप्ताहिक द्विभाषी मॉक शेड्यूल',
+        'Download the Percentage & Ratio Formula Handbook first, complete the graded speed drill assignment, and benchmark your score inside the integrated CBT room.',
+        'पहले प्रतिशत एवं अनुपात सूत्र पुस्तिका डाउनलोड करें, ग्रेडेड असाइनमेंट हल करें और एकीकृत सीबीटी परीक्षा कक्ष में अपना स्कोर जांचें।'
+      );
+    }
+  } catch {
+    // non-fatal seed enhancement
+  }
 }

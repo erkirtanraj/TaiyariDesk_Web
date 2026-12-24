@@ -15,9 +15,11 @@ export type LessonType =
   | 'pdf'
   | 'text'
   | 'audio'
+  | 'live'
   | 'external'
   | 'assignment'
   | 'practice_test'
+  | 'downloadable'
   | 'download';
 
 export interface EnrollmentRecord {
@@ -82,25 +84,50 @@ export function isEnrollmentAccessible(
 }
 
 /**
- * Determine whether a user can open a specific lesson.
+ * Determine whether a user can open a specific lesson, enforcing preview/enrollment and drip release dates.
  */
 export function canAccessLesson(params: {
   lessonIsPreview: number | boolean;
   lessonIsFree: number | boolean;
   enrollment: EnrollmentRecord | null | undefined;
   isPrivilegedStaff: boolean;
+  dripReleaseAtIso?: string | null;
   nowMs?: number;
-}): { allowed: boolean; reason: 'staff' | 'preview' | 'enrolled' | 'enrollment_required' } {
+}): { allowed: boolean; reason: 'staff' | 'preview' | 'enrolled' | 'enrollment_required' | 'drip_locked'; unlockAt?: string | null } {
+  const nowMs = params.nowMs ?? Date.now();
   if (params.isPrivilegedStaff) {
     return { allowed: true, reason: 'staff' };
+  }
+  if (params.dripReleaseAtIso) {
+    const dripMs = Date.parse(params.dripReleaseAtIso);
+    if (!Number.isNaN(dripMs) && dripMs > nowMs) {
+      return { allowed: false, reason: 'drip_locked', unlockAt: params.dripReleaseAtIso };
+    }
   }
   if (Boolean(params.lessonIsPreview) || Boolean(params.lessonIsFree)) {
     return { allowed: true, reason: 'preview' };
   }
-  if (isEnrollmentAccessible(params.enrollment, params.nowMs)) {
+  if (isEnrollmentAccessible(params.enrollment, nowMs)) {
     return { allowed: true, reason: 'enrolled' };
   }
   return { allowed: false, reason: 'enrollment_required' };
+}
+
+export function canAcceptNewEnrollment(capacity: number | null | undefined, currentActiveCount: number): boolean {
+  if (capacity === null || capacity === undefined || capacity <= 0) return true;
+  return currentActiveCount < capacity;
+}
+
+export function isScheduledCourseLive(
+  status: string,
+  scheduledPublishAtIso?: string | null,
+  nowMs = Date.now()
+): boolean {
+  if (status !== 'published') return false;
+  if (!scheduledPublishAtIso) return true;
+  const pubMs = Date.parse(scheduledPublishAtIso);
+  if (Number.isNaN(pubMs)) return true;
+  return pubMs <= nowMs;
 }
 
 /**
@@ -526,3 +553,100 @@ export function buildCourseJsonLd(params: {
     },
   };
 }
+
+export function buildTestSeriesJsonLd(params: {
+  title: string;
+  description: string;
+  slug: string;
+  isPaid: boolean;
+  priceInr: number;
+  discountPriceInr?: number;
+  examName: string;
+  siteUrl?: string;
+  testCount?: number;
+}): Record<string, unknown> {
+  const base = (params.siteUrl || 'https://taiyaridesk.in').replace(/\/+$/, '');
+  const disc = params.discountPriceInr ?? 0;
+  const effectivePrice = !params.isPaid
+    ? 0
+    : disc > 0 && disc < params.priceInr
+    ? disc
+    : params.priceInr;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: params.title,
+    description: params.description,
+    url: `${base}/test-series/${params.slug}`,
+    category: params.examName,
+    brand: { '@type': 'Organization', name: 'TaiyariDesk' },
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'INR',
+      price: effectivePrice,
+      availability: 'https://schema.org/InStock',
+    },
+  };
+}
+
+export function buildExamJsonLd(params: {
+  title: string;
+  description: string;
+  slug: string;
+  conductingBody: string;
+  siteUrl: string;
+}): Record<string, unknown> {
+  const base = params.siteUrl.replace(/\/+$/, '');
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: params.title,
+    description: params.description,
+    url: `${base}/exams/${params.slug}`,
+    about: {
+      '@type': 'EducationalOccupationalCredential',
+      name: params.title,
+      recognizedBy: { '@type': 'Organization', name: params.conductingBody || 'Examination Board' },
+    },
+  };
+}
+
+export function buildSubjectJsonLd(params: {
+  title: string;
+  description: string;
+  slug: string;
+  siteUrl: string;
+}): Record<string, unknown> {
+  const base = params.siteUrl.replace(/\/+$/, '');
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: params.title,
+    description: params.description,
+    url: `${base}/subjects/${params.slug}`,
+  };
+}
+
+function escapeXml(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function buildSitemapXml(
+  entries: Array<{ loc: string; lastmod?: string; changefreq?: string; priority?: string }>
+): string {
+  const items = entries
+    .map(
+      (u) =>
+        `<url><loc>${escapeXml(u.loc)}</loc>${u.lastmod ? `<lastmod>${escapeXml(u.lastmod)}</lastmod>` : ''}<changefreq>${escapeXml(
+          u.changefreq || 'weekly'
+        )}</changefreq><priority>${escapeXml(u.priority || '0.8')}</priority></url>`
+    )
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items}</urlset>`;
+}
+

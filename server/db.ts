@@ -252,10 +252,13 @@ export function initializeSchema(db: DatabaseSync): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       exam_id INTEGER NOT NULL,
       slug TEXT NOT NULL,
+      subject_code TEXT DEFAULT '',
       name_en TEXT NOT NULL,
       name_hi TEXT NOT NULL,
       description_en TEXT DEFAULT '',
       description_hi TEXT DEFAULT '',
+      icon_name TEXT DEFAULT 'BookOpen',
+      image_url TEXT DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -588,6 +591,17 @@ function seedDatabase(db: DatabaseSync): void {
     if (!examCols.some((c) => c.name === 'thumbnail_url')) {
       db.exec("ALTER TABLE exams ADD COLUMN thumbnail_url TEXT DEFAULT ''");
     }
+    const subjCols = db.prepare('PRAGMA table_info(subjects)').all() as Array<{ name: string }>;
+    const missingSubjectCols: Array<[string, string]> = [
+      ['subject_code', "TEXT DEFAULT ''"],
+      ['icon_name', "TEXT DEFAULT 'BookOpen'"],
+      ['image_url', "TEXT DEFAULT ''"],
+    ];
+    for (const [col, def] of missingSubjectCols) {
+      if (!subjCols.some((c) => c.name === col)) {
+        db.exec(`ALTER TABLE subjects ADD COLUMN ${col} ${def}`);
+      }
+    }
     const testimonialCols = db.prepare('PRAGMA table_info(testimonials)').all() as Array<{ name: string }>;
     const missingTestimonialCols: Array<[string, string]> = [
       ['exam_score', "TEXT DEFAULT ''"],
@@ -604,6 +618,15 @@ function seedDatabase(db: DatabaseSync): void {
       if (!testimonialCols.some((c) => c.name === col)) {
         db.exec(`ALTER TABLE testimonials ADD COLUMN ${col} ${def}`);
       }
+    }
+    // Backfill empty subject_code values deterministically
+    const emptyCodeSubjects = db
+      .prepare("SELECT id, slug FROM subjects WHERE subject_code IS NULL OR subject_code = ''")
+      .all() as Array<{ id: number; slug: string }>;
+    const updCode = db.prepare('UPDATE subjects SET subject_code = ? WHERE id = ?');
+    for (const s of emptyCodeSubjects) {
+      const code = s.slug.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || `SUB${s.id}`;
+      updCode.run(code, s.id);
     }
   } catch {
     // ignore if table not ready

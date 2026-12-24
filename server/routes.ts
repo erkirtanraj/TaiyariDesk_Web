@@ -28,6 +28,7 @@ import {
   sanitizeNavItems,
   serializeNavItems,
 } from '../src/lib/navConfig.ts';
+import { buildExamJsonLd, buildSitemapXml, buildSubjectJsonLd } from './lmsEngine.ts';
 
 export interface AuthUser {
   id: number;
@@ -995,7 +996,300 @@ export function createApiRouter() {
       topics: getTopics.all(subj.id as number),
     }));
 
-    return res.json({ exam, syllabus });
+    let linkedCourses: Array<Record<string, unknown>> = [];
+    let linkedTestSeries: Array<Record<string, unknown>> = [];
+    try {
+      linkedCourses = db
+        .prepare(
+          `SELECT id, slug, title_en, title_hi, short_description_en, short_description_hi,
+                  thumbnail_url, course_type, price_inr, discount_price_inr, duration_label, language, level
+           FROM courses
+           WHERE exam_id = ? AND status = 'published'
+             AND (scheduled_publish_at IS NULL OR scheduled_publish_at <= datetime('now'))
+           ORDER BY is_featured DESC, id ASC LIMIT 6`
+        )
+        .all(exam.id as number) as Array<Record<string, unknown>>;
+    } catch {
+      linkedCourses = [];
+    }
+    try {
+      linkedTestSeries = db
+        .prepare(
+          `SELECT ts.id, ts.slug, ts.title_en, ts.title_hi, ts.is_paid, ts.price_inr, ts.discount_price_inr, ts.language,
+                  (SELECT COUNT(*) FROM tests t WHERE t.test_series_id = ts.id AND t.is_published = 1) as test_count
+           FROM test_series ts
+           WHERE ts.exam_id = ? AND ts.status = 'published'
+           ORDER BY ts.sort_order ASC, ts.id ASC LIMIT 6`
+        )
+        .all(exam.id as number) as Array<Record<string, unknown>>;
+    } catch {
+      linkedTestSeries = [];
+    }
+
+    const siteUrl = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');
+    const seo = {
+      canonicalUrl: `${siteUrl}/exams/${slug}`,
+      metaTitle: `${exam.name_en} Syllabus, Courses & Mock Tests | TaiyariDesk`,
+      metaDescription: String(exam.description_en || ''),
+      jsonLd: buildExamJsonLd({
+        title: String(exam.name_en),
+        description: String(exam.description_en || ''),
+        slug,
+        conductingBody: String(exam.conducting_body || ''),
+        siteUrl,
+      }),
+      breadcrumbs: [
+        { label: 'Home', path: '/' },
+        { label: 'Exams', path: '/exams' },
+        { label: String(exam.name_en), path: `/exams/${slug}` },
+      ],
+    };
+
+    return res.json({ exam, syllabus, linkedCourses, linkedTestSeries, seo });
+  });
+
+  // Public canonical Subject Directory (deduplicated across exams by slug)
+  router.get('/public/subjects', (_req, res) => {
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT s.id, s.slug, s.subject_code, s.name_en, s.name_hi, s.description_en, s.description_hi,
+                s.icon_name, s.image_url, s.exam_id, e.slug as exam_slug, e.name_en as exam_name_en,
+                (SELECT COUNT(*) FROM topics t WHERE t.subject_id = s.id AND t.is_active = 1) as topic_count
+         FROM subjects s
+         INNER JOIN exams e ON e.id = s.exam_id
+         WHERE s.is_active = 1 AND e.is_active = 1
+         ORDER BY s.sort_order ASC, s.name_en ASC`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    const bySlug = new Map<string, {
+      id: number;
+      slug: string;
+      subject_code: string;
+      name_en: string;
+      name_hi: string;
+      description_en: string;
+      description_hi: string;
+      icon_name: string;
+      image_url: string;
+      exam_count: number;
+      topic_count: number;
+      exams: Array<{ id: number; slug: string; name_en: string }>;
+      course_count: number;
+      test_series_count: number;
+    }>();
+
+    for (const r of rows) {
+      const slug = String(r.slug);
+      const existing = bySlug.get(slug);
+      const examItem = { id: Number(r.exam_id), slug: String(r.exam_slug), name_en: String(r.exam_name_en) };
+      if (!existing) {
+        bySlug.set(slug, {
+          id: Number(r.id),
+          slug,
+          subject_code: String(r.subject_code || ''),
+          name_en: String(r.name_en),
+          name_hi: String(r.name_hi),
+          description_en: String(r.description_en || ''),
+          description_hi: String(r.description_hi || ''),
+          icon_name: String(r.icon_name || 'BookOpen'),
+          image_url: String(r.image_url || ''),
+          exam_count: 1,
+          topic_count: Number(r.topic_count || 0),
+          exams: [examItem],
+          course_count: 0,
+          test_series_count: 0,
+        });
+      } else {
+        existing.topic_count += Number(r.topic_count || 0);
+        if (!existing.exams.some((x) => x.id === examItem.id)) {
+          existing.exams.push(examItem);
+          existing.exam_count += 1;
+        }
+      }
+    }
+
+    // Count linked courses & test series per canonical slug
+    for (const entry of bySlug.values()) {
+      try {
+        entry.course_count = (
+          db
+            .prepare(
+              `SELECT COUNT(DISTINCT c.id) as c
+               FROM courses c
+               INNER JOIN course_subject_links csl ON csl.course_id = c.id
+               INNER JOIN subjects s ON s.id = csl.subject_id
+               WHERE s.slug = ? AND c.status = 'published'`
+            )
+            .get(entry.slug) as { c: number }
+        ).c;
+      } catch {
+        entry.course_count = 0;
+      }
+      try {
+        entry.test_series_count = (
+          db
+            .prepare(
+              `SELECT COUNT(DISTINCT ts.id) as c
+               FROM test_series ts
+               INNER JOIN subjects s ON s.id = ts.subject_id
+               WHERE s.slug = ? AND ts.status = 'published'`
+            )
+            .get(entry.slug) as { c: number }
+        ).c;
+      } catch {
+        entry.test_series_count = 0;
+      }
+    }
+
+    return res.json({ subjects: Array.from(bySlug.values()) });
+  });
+
+  router.get('/public/subjects/:slug', (req, res) => {
+    const db = getDb();
+    const slug = sanitizeSlug(req.params.slug);
+    const matchingRows = db
+      .prepare(
+        `SELECT s.*, e.slug as exam_slug, e.name_en as exam_name_en, e.name_hi as exam_name_hi
+         FROM subjects s
+         INNER JOIN exams e ON e.id = s.exam_id
+         WHERE s.slug = ? AND s.is_active = 1
+         ORDER BY s.sort_order ASC, s.id ASC`
+      )
+      .all(slug) as Array<Record<string, unknown>>;
+
+    if (matchingRows.length === 0) {
+      return res.status(404).json({ error: 'Subject not found.' });
+    }
+
+    const primary = matchingRows[0];
+    const subjectIds = matchingRows.map((r) => Number(r.id));
+    const placeholders = subjectIds.map(() => '?').join(',');
+
+    const topics = db
+      .prepare(
+        `SELECT t.*, s.exam_id, e.name_en as exam_name_en, e.slug as exam_slug
+         FROM topics t
+         INNER JOIN subjects s ON s.id = t.subject_id
+         INNER JOIN exams e ON e.id = s.exam_id
+         WHERE t.subject_id IN (${placeholders}) AND t.is_active = 1
+         ORDER BY t.sort_order ASC, t.id ASC`
+      )
+      .all(...subjectIds);
+
+    let courses: Array<Record<string, unknown>> = [];
+    let testSeries: Array<Record<string, unknown>> = [];
+    try {
+      courses = db
+        .prepare(
+          `SELECT DISTINCT c.id, c.slug, c.title_en, c.title_hi, c.short_description_en, c.short_description_hi,
+                  c.thumbnail_url, c.course_type, c.price_inr, c.discount_price_inr, c.duration_label, c.language, c.level,
+                  (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.status = 'published') as lesson_count
+           FROM courses c
+           LEFT JOIN course_subject_links csl ON csl.course_id = c.id
+           WHERE c.status = 'published'
+             AND (c.scheduled_publish_at IS NULL OR c.scheduled_publish_at <= datetime('now'))
+             AND (csl.subject_id IN (${placeholders}) OR c.exam_id IN (SELECT exam_id FROM subjects WHERE id IN (${placeholders})))
+           ORDER BY c.is_featured DESC, c.id ASC LIMIT 12`
+        )
+        .all(...subjectIds, ...subjectIds) as Array<Record<string, unknown>>;
+    } catch {
+      courses = [];
+    }
+    try {
+      testSeries = db
+        .prepare(
+          `SELECT DISTINCT ts.*, e.name_en as exam_name_en, e.name_hi as exam_name_hi,
+                  (SELECT COUNT(*) FROM tests t WHERE t.test_series_id = ts.id AND t.is_published = 1) as test_count
+           FROM test_series ts
+           INNER JOIN exams e ON e.id = ts.exam_id
+           WHERE ts.status = 'published'
+             AND (ts.subject_id IN (${placeholders}) OR ts.exam_id IN (SELECT exam_id FROM subjects WHERE id IN (${placeholders})))
+           ORDER BY ts.sort_order ASC, ts.id ASC LIMIT 12`
+        )
+        .all(...subjectIds, ...subjectIds) as Array<Record<string, unknown>>;
+    } catch {
+      testSeries = [];
+    }
+
+    const siteUrl = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');
+    const seo = {
+      canonicalUrl: `${siteUrl}/subjects/${slug}`,
+      metaTitle: `${primary.name_en} Notes, Courses & Test Series | TaiyariDesk`,
+      metaDescription: String(primary.description_en || ''),
+      jsonLd: buildSubjectJsonLd({
+        title: String(primary.name_en),
+        description: String(primary.description_en || ''),
+        slug,
+        siteUrl,
+      }),
+      breadcrumbs: [
+        { label: 'Home', path: '/' },
+        { label: 'Subjects', path: '/exams' },
+        { label: String(primary.name_en), path: `/subjects/${slug}` },
+      ],
+    };
+
+    return res.json({
+      subject: primary,
+      exams: matchingRows.map((r) => ({
+        id: Number(r.exam_id),
+        slug: String(r.exam_slug),
+        name_en: String(r.exam_name_en),
+        name_hi: String(r.exam_name_hi),
+      })),
+      topics,
+      courses,
+      testSeries,
+      seo,
+    });
+  });
+
+  // Unified XML Sitemap covering published courses, test series, active exams & subjects
+  router.get('/public/sitemap.xml', (_req, res) => {
+    const db = getDb();
+    const base = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');
+    const entries: Array<{ loc: string; lastmod?: string; changefreq?: string; priority?: string }> = [
+      { loc: `${base}/`, changefreq: 'daily', priority: '1.0' },
+      { loc: `${base}/courses`, changefreq: 'daily', priority: '0.9' },
+      { loc: `${base}/test-series`, changefreq: 'daily', priority: '0.9' },
+      { loc: `${base}/exams`, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${base}/store`, changefreq: 'weekly', priority: '0.8' },
+    ];
+    try {
+      const courses = db
+        .prepare(
+          `SELECT slug, updated_at FROM courses
+           WHERE status = 'published' AND (scheduled_publish_at IS NULL OR scheduled_publish_at <= datetime('now'))`
+        )
+        .all() as Array<{ slug: string; updated_at: string }>;
+      for (const c of courses) {
+        entries.push({ loc: `${base}/courses/${c.slug}`, lastmod: (c.updated_at || '').slice(0, 10) || undefined, changefreq: 'weekly', priority: '0.8' });
+      }
+    } catch { /* ignore */ }
+    try {
+      const series = db
+        .prepare("SELECT slug, COALESCE(NULLIF(updated_at, ''), created_at) as lastmod FROM test_series WHERE status = 'published'")
+        .all() as Array<{ slug: string; lastmod: string }>;
+      for (const ts of series) {
+        entries.push({ loc: `${base}/test-series/${ts.slug}`, lastmod: (ts.lastmod || '').slice(0, 10) || undefined, changefreq: 'weekly', priority: '0.8' });
+      }
+    } catch { /* ignore */ }
+    try {
+      const exams = db.prepare('SELECT slug, updated_at FROM exams WHERE is_active = 1').all() as Array<{ slug: string; updated_at: string }>;
+      for (const e of exams) {
+        entries.push({ loc: `${base}/exams/${e.slug}`, lastmod: (e.updated_at || '').slice(0, 10) || undefined, changefreq: 'monthly', priority: '0.7' });
+      }
+    } catch { /* ignore */ }
+    try {
+      const subjects = db.prepare('SELECT DISTINCT slug FROM subjects WHERE is_active = 1').all() as Array<{ slug: string }>;
+      for (const s of subjects) {
+        entries.push({ loc: `${base}/subjects/${s.slug}`, changefreq: 'monthly', priority: '0.6' });
+      }
+    } catch { /* ignore */ }
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(buildSitemapXml(entries));
   });
 
   router.get('/public/pages/:slug', (req, res) => {
@@ -1669,6 +1963,12 @@ export function createApiRouter() {
     const descEn = String(req.body?.description_en || '').trim();
     const descHi = String(req.body?.description_hi || '').trim();
     const slug = sanitizeSlug(req.body?.slug || nameEn);
+    const subjectCode = String(req.body?.subject_code || slug.replace(/-/g, '').slice(0, 8)).trim().toUpperCase().slice(0, 16);
+    const iconName = String(req.body?.icon_name || 'BookOpen').trim().slice(0, 40);
+    const rawImg = String(req.body?.image_url || '').trim();
+    const imageUrl = rawImg ? sanitizeUrl(rawImg) || '' : '';
+    const sortOrder = Number(req.body?.sort_order ?? 0) || 0;
+    const isActive = req.body?.is_active === false || req.body?.is_active === 0 ? 0 : 1;
 
     if (!examId || nameEn.length < 2 || !slug) {
       return res.status(400).json({ error: 'Examination and subject name are required.' });
@@ -1680,10 +1980,10 @@ export function createApiRouter() {
     try {
       const ins = db
         .prepare(
-          `INSERT INTO subjects (exam_id, slug, name_en, name_hi, description_en, description_hi, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, 1)`
+          `INSERT INTO subjects (exam_id, slug, subject_code, name_en, name_hi, description_en, description_hi, icon_name, image_url, sort_order, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(examId, slug, nameEn, nameHi, descEn, descHi);
+        .run(examId, slug, subjectCode, nameEn, nameHi, descEn, descHi, iconName, imageUrl, sortOrder, isActive);
 
       logAudit(db, {
         actorUserId: req.user!.id,
@@ -1700,9 +2000,58 @@ export function createApiRouter() {
     }
   });
 
+  router.put('/admin/subjects/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM subjects WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) return res.status(404).json({ error: 'Subject not found.' });
+
+    const nameEn = String(req.body?.name_en ?? existing.name_en).trim();
+    const nameHi = String(req.body?.name_hi ?? existing.name_hi).trim();
+    const descEn = String(req.body?.description_en ?? existing.description_en ?? '').trim();
+    const descHi = String(req.body?.description_hi ?? existing.description_hi ?? '').trim();
+    const subjectCode = String(req.body?.subject_code ?? existing.subject_code ?? '').trim().toUpperCase().slice(0, 16);
+    const iconName = String(req.body?.icon_name ?? existing.icon_name ?? 'BookOpen').trim().slice(0, 40);
+    const rawImg = req.body?.image_url !== undefined ? String(req.body.image_url || '').trim() : String(existing.image_url || '');
+    const imageUrl = rawImg ? sanitizeUrl(rawImg) || '' : '';
+    const sortOrder = req.body?.sort_order !== undefined ? Number(req.body.sort_order) : Number(existing.sort_order || 0);
+    const isActive = req.body?.is_active !== undefined ? (req.body.is_active ? 1 : 0) : Number(existing.is_active);
+
+    db.prepare(
+      `UPDATE subjects
+       SET subject_code = ?, name_en = ?, name_hi = ?, description_en = ?, description_hi = ?,
+           icon_name = ?, image_url = ?, sort_order = ?, is_active = ?
+       WHERE id = ?`
+    ).run(subjectCode, nameEn, nameHi, descEn, descHi, iconName, imageUrl, sortOrder, isActive, id);
+
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'subject.updated',
+      entityType: 'subject',
+      entityId: id,
+      details: `${nameEn} (${subjectCode})`,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true });
+  });
+
   router.delete('/admin/subjects/:id', requirePermission('academics.manage'), (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
     const db = getDb();
+    let qCount = 0;
+    let cLinkCount = 0;
+    try {
+      qCount = (db.prepare('SELECT COUNT(*) as c FROM questions WHERE subject_id = ?').get(id) as { c: number }).c;
+    } catch { /* ignore */ }
+    try {
+      cLinkCount = (db.prepare('SELECT COUNT(*) as c FROM course_subject_links WHERE subject_id = ?').get(id) as { c: number }).c;
+    } catch { /* ignore */ }
+    if (qCount > 0 || cLinkCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete subject while linked to ${qCount} question(s) and ${cLinkCount} course(s). Deactivate it instead.`,
+      });
+    }
     db.prepare('DELETE FROM subjects WHERE id = ?').run(id);
     logAudit(db, {
       actorUserId: req.user!.id,

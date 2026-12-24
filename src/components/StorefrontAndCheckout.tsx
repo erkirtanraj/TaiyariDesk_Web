@@ -28,6 +28,7 @@ import { pickLocale } from '../lib/i18n';
 import type {
   AuthUser,
   CartStatePayload,
+  CourseBundleItem,
   Locale,
   MaterialBundleItem,
   MonetizedProductType,
@@ -56,6 +57,7 @@ export function productTypeLabel(type: string, locale: Locale): string {
     pdf_material: ['Protected PDF', 'सुरक्षित PDF'],
     material_bundle: ['PDF Bundle', 'PDF बंडल'],
     subscription_plan: ['Prepaid Pass', 'प्रीपेड पास'],
+    course_bundle: ['Course + Test Combo', 'कोर्स + टेस्ट कॉम्बो'],
   };
   const pair = map[type] || [type, type];
   return locale === 'hi' ? pair[1] : pair[0];
@@ -125,6 +127,7 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
   const [plans, setPlans] = useState<SubscriptionPlanItem[]>([]);
   const [materials, setMaterials] = useState<PaidMaterialStoreItem[]>([]);
   const [bundles, setBundles] = useState<MaterialBundleItem[]>([]);
+  const [courseBundles, setCourseBundles] = useState<CourseBundleItem[]>([]);
   const [config, setConfig] = useState<PaymentPublicConfig | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -135,15 +138,17 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
     setLoading(true);
     setFeedback(null);
     try {
-      const [cfgRes, plansRes, matsRes] = await Promise.all([
+      const [cfgRes, plansRes, matsRes, cbRes] = await Promise.all([
         apiRequest<PaymentPublicConfig>('/api/public/payment-config'),
         apiRequest<{ plans: SubscriptionPlanItem[] }>('/api/public/plans'),
         apiRequest<{ materials: PaidMaterialStoreItem[]; bundles: MaterialBundleItem[] }>('/api/public/store/materials'),
+        apiRequest<{ bundles: CourseBundleItem[] }>('/api/public/store/bundles').catch(() => ({ bundles: [] })),
       ]);
       setConfig(cfgRes);
       setPlans(plansRes.plans || []);
       setMaterials(matsRes.materials || []);
       setBundles(matsRes.bundles || []);
+      setCourseBundles(cbRes.bundles || []);
 
       if (user) {
         try {
@@ -436,6 +441,133 @@ export function StorefrontView({ locale, user, onNavigate }: StorefrontViewProps
           </div>
         )}
       </section>
+
+      {/* Section 1B: Course + Test Series Combo Bundles */}
+      {courseBundles.length > 0 && (
+        <section className="space-y-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-slate-900">
+              {locale === 'hi' ? 'कोर्स + टेस्ट सीरीज़ कॉम्बो बंडल' : 'Course + Test Series Combo Bundles'}
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              {locale === 'hi'
+                ? 'एक साथ वीडियो कोर्स और CBT टेस्ट सीरीज़ लेकर विशेष बचत पाएं।'
+                : 'Bundle video courses with full CBT test series for instant verified access at discounted combo pricing.'}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {courseBundles.map((cb, idx) => {
+              const hasDisc = cb.discount_price_paise > 0 && cb.discount_price_paise < cb.price_paise;
+              const effective = hasDisc ? cb.discount_price_paise : cb.price_paise;
+              const indivPaise = Math.round((cb.individual_total_inr || 0) * 100);
+              const savingsPaise = indivPaise > effective ? indivPaise - effective : 0;
+              const isBusy = addingKey === `course_bundle:${cb.id}`;
+              const tone = getCardPalette(cb.slug, idx);
+              return (
+                <article
+                  key={cb.id}
+                  className={`${tone.cardSurface} border rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all`}
+                >
+                  <div>
+                    <div className={`h-1 w-full ${tone.topBar}`} aria-hidden="true" />
+                    <div className="p-6 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className={`font-bold ${tone.bodyLabel}`}>
+                          {locale === 'hi' ? 'कोर्स + टेस्ट कॉम्बो' : 'Video + CBT Combo'} · {cb.validity_days}d
+                        </span>
+                        {savingsPaise > 0 && (
+                          <span className="font-mono font-bold text-emerald-700">
+                            {locale === 'hi' ? 'बचत ' : 'Save '}
+                            {formatInrFromPaiseUi(savingsPaise)}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display text-xl font-bold text-slate-900">
+                        {pickLocale(locale, cb.title_en, cb.title_hi)}
+                      </h3>
+                      <p className="text-sm text-slate-700 leading-relaxed">
+                        {pickLocale(locale, cb.description_en, cb.description_hi)}
+                      </p>
+
+                      {(cb.courses && cb.courses.length > 0) || (cb.testSeries && cb.testSeries.length > 0) ? (
+                        <ul className={`pt-3 border-t ${tone.divider} space-y-1.5 text-xs text-slate-700`}>
+                          {(cb.courses || []).map((c) => (
+                            <li key={`c-${c.course_id}`} className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onNavigate({ type: 'course-detail', slug: c.slug })}
+                                className="inline-flex items-center gap-1.5 font-medium text-blue-800 hover:underline cursor-pointer text-left"
+                              >
+                                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                {pickLocale(locale, c.title_en, c.title_hi)}
+                              </button>
+                              <span className="font-mono text-slate-500 shrink-0">
+                                ₹{c.discount_price_inr > 0 ? c.discount_price_inr : c.price_inr}
+                              </span>
+                            </li>
+                          ))}
+                          {(cb.testSeries || []).map((ts) => (
+                            <li key={`ts-${ts.test_series_id}`} className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onNavigate({ type: 'test-series-detail', slug: ts.slug })}
+                                className="inline-flex items-center gap-1.5 font-medium text-emerald-800 hover:underline cursor-pointer text-left"
+                              >
+                                <Layers className="w-3.5 h-3.5 shrink-0" />
+                                {pickLocale(locale, ts.title_en, ts.title_hi)}
+                              </button>
+                              <span className="font-mono text-slate-500 shrink-0">
+                                ₹{ts.discount_price_inr > 0 ? ts.discount_price_inr : ts.price_inr}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className={`px-6 py-4 ${tone.footerBg} border-t flex flex-wrap items-center justify-between gap-3`}>
+                    <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                      <span className="font-display text-2xl font-bold text-slate-900">
+                        {formatInrFromPaiseUi(effective)}
+                      </span>
+                      {(hasDisc || indivPaise > effective) && (
+                        <span className="text-xs text-slate-500 line-through">
+                          {formatInrFromPaiseUi(Math.max(cb.price_paise, indivPaise))}
+                        </span>
+                      )}
+                    </div>
+                    {cb.has_access ? (
+                      <span className="text-xs font-bold text-emerald-800 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-4 h-4" />
+                        {locale === 'hi' ? 'अनलॉक्ड कॉम्बो' : 'Owned & Active'}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleAddToCart('course_bundle', cb.id, false)}
+                          className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'कार्ट में जोड़ें' : 'Add to Cart'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleAddToCart('course_bundle', cb.id, true)}
+                          className={`px-4 py-2 text-xs font-semibold ${tone.ctaButton} rounded-lg cursor-pointer shadow-xs`}
+                        >
+                          {isBusy ? '...' : locale === 'hi' ? 'कॉम्बो खरीदें' : 'Buy Combo'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Section 2: Protected Study Material Bundles */}
       {bundles.length > 0 && (

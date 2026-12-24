@@ -10,14 +10,17 @@ import {
   FileText,
   GraduationCap,
   LogOut,
+  Megaphone,
+  MessageSquare,
   Plus,
+  Trash2,
   Upload,
   Users,
   Video,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
-import type { AuthUser, CurriculumSubject, Locale } from '../types';
+import type { AuthUser, CourseAnnouncementItem, CourseQuestionItem, CurriculumSubject, Locale } from '../types';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
 
 interface InstructorWorkspacePayload {
@@ -95,6 +98,8 @@ interface InstructorWorkspacePayload {
     submission_count: number;
   }>;
   phase2Tests: Array<{ id: number; slug: string; title_en: string; title_hi: string }>;
+  announcements?: CourseAnnouncementItem[];
+  questions?: CourseQuestionItem[];
 }
 
 interface InstructorDashboardProps {
@@ -104,7 +109,7 @@ interface InstructorDashboardProps {
   onSignOut: () => void;
 }
 
-type InstTab = 'curriculum' | 'grading' | 'live' | 'materials' | 'progress';
+type InstTab = 'curriculum' | 'grading' | 'live' | 'materials' | 'announcements' | 'qa' | 'progress';
 
 export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }: InstructorDashboardProps) {
   const [tab, setTab] = useState<InstTab>('curriculum');
@@ -120,6 +125,10 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
   const [lessonType, setLessonType] = useState('youtube');
   const [lessonUrl, setLessonUrl] = useState('');
   const [lessonContentEn, setLessonContentEn] = useState('');
+  const [lessonNotesEn, setLessonNotesEn] = useState('');
+  const [lessonNotesHi, setLessonNotesHi] = useState('');
+  const [lessonDripAt, setLessonDripAt] = useState('');
+  const [lessonAllowDownload, setLessonAllowDownload] = useState(false);
   const [lessonPracticeTestId, setLessonPracticeTestId] = useState('');
   const [lessonPreview, setLessonPreview] = useState(false);
 
@@ -139,6 +148,14 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
   const [matTitle, setMatTitle] = useState('');
   const [matAccess, setMatAccess] = useState('enrolled');
   const [matFile, setMatFile] = useState<{ name: string; mime: string; base64: string } | null>(null);
+
+  // Announcements & Q&A state
+  const [annTitleEn, setAnnTitleEn] = useState('');
+  const [annTitleHi, setAnnTitleHi] = useState('');
+  const [annBodyEn, setAnnBodyEn] = useState('');
+  const [annBodyHi, setAnnBodyHi] = useState('');
+  const [annPinned, setAnnPinned] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -189,6 +206,10 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
           lesson_type: lessonType,
           external_url: lessonUrl,
           content_en: lessonContentEn,
+          notes_en: lessonNotesEn,
+          notes_hi: lessonNotesHi,
+          drip_release_at: lessonDripAt || null,
+          allow_download: lessonAllowDownload ? 1 : 0,
           practice_test_id: lessonPracticeTestId ? Number(lessonPracticeTestId) : null,
           is_preview: lessonPreview,
         },
@@ -197,10 +218,77 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
       setLessonTitleHi('');
       setLessonUrl('');
       setLessonContentEn('');
+      setLessonNotesEn('');
+      setLessonNotesHi('');
+      setLessonDripAt('');
+      setLessonAllowDownload(false);
       setFeedback({ type: 'ok', text: 'Lesson published and enrolled students notified.' });
       await loadWorkspace();
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to add lesson.' });
+    }
+  };
+
+  const handleDeleteLesson = async (lessonId: number) => {
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/lms/lessons/${lessonId}`, { method: 'DELETE' });
+      setFeedback({ type: 'ok', text: 'Lesson deleted.' });
+      await loadWorkspace();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to delete lesson.' });
+    }
+  };
+
+  const handlePostAnnouncement = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedCourseId) return;
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/lms/courses/${selectedCourseId}/announcements`, {
+        method: 'POST',
+        body: {
+          title_en: annTitleEn,
+          title_hi: annTitleHi || annTitleEn,
+          body_en: annBodyEn,
+          body_hi: annBodyHi || annBodyEn,
+          is_pinned: annPinned ? 1 : 0,
+        },
+      });
+      setAnnTitleEn('');
+      setAnnTitleHi('');
+      setAnnBodyEn('');
+      setAnnBodyHi('');
+      setAnnPinned(false);
+      setFeedback({ type: 'ok', text: 'Announcement published to enrolled students.' });
+      await loadWorkspace();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Failed to post announcement.' });
+    }
+  };
+
+  const handleDeleteAnnouncement = async (annId: number) => {
+    try {
+      await apiRequest(`/api/lms/announcements/${annId}`, { method: 'DELETE' });
+      await loadWorkspace();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to delete announcement.' });
+    }
+  };
+
+  const handleReplyQuestion = async (qId: number) => {
+    const reply = (replyDrafts[qId] || '').trim();
+    if (!reply) return;
+    try {
+      await apiRequest(`/api/lms/questions/${qId}/reply`, {
+        method: 'POST',
+        body: { reply_text: reply },
+      });
+      setReplyDrafts((prev) => ({ ...prev, [qId]: '' }));
+      setFeedback({ type: 'ok', text: 'Reply sent to student.' });
+      await loadWorkspace();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Failed to send reply.' });
     }
   };
 
@@ -387,6 +475,8 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                   ['grading', `Grading Queue (${ws.submissions.filter((s) => s.status === 'submitted').length})`, ClipboardList],
                   ['live', 'Live Classes', Video],
                   ['materials', 'Protected PDFs', FileText],
+                  ['announcements', 'Announcements', Megaphone],
+                  ['qa', `Q&A (${(ws.questions || []).filter((q) => !q.reply_text).length})`, MessageSquare],
                   ['progress', 'Student Progress', Users],
                 ] as const
               ).map(([key, label, Icon]) => (
@@ -451,6 +541,14 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                                     >
                                       <ArrowDown className="w-3 h-3" />
                                     </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Delete ${l.title_en}`}
+                                      onClick={() => handleDeleteLesson(l.id)}
+                                      className="p-1 border border-red-200 rounded bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
                                   </div>
                                 </div>
                               ))}
@@ -501,12 +599,16 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                   onChange={(e) => setLessonType(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
+                  <option value="video">Protected / Direct Video (MP4/HLS)</option>
                   <option value="youtube">YouTube / Unlisted Video</option>
-                  <option value="text">Text Lesson</option>
                   <option value="pdf">PDF Study Notes</option>
                   <option value="audio">Audio Lesson</option>
-                  <option value="external">External Learning Resource</option>
+                  <option value="text">Text Lesson</option>
+                  <option value="live">Live Class Session</option>
+                  <option value="assignment">Assignment</option>
                   <option value="practice_test">Practice Test (Phase 2 CBT Engine)</option>
+                  <option value="external">External Learning Resource</option>
+                  <option value="downloadable">Downloadable Study Material</option>
                 </select>
                 {lessonType === 'practice_test' ? (
                   <select
@@ -526,25 +628,60 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                     type="url"
                     value={lessonUrl}
                     onChange={(e) => setLessonUrl(e.target.value)}
-                    placeholder="YouTube / Audio / External URL (https://...)"
+                    placeholder="Video / YouTube / Audio / Live / External URL (https://...)"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 )}
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={lessonContentEn}
                   onChange={(e) => setLessonContentEn(e.target.value)}
-                  placeholder="Lesson notes / bilingual explanation..."
+                  placeholder="Lesson description / body..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
-                    type="checkbox"
-                    checked={lessonPreview}
-                    onChange={(e) => setLessonPreview(e.target.checked)}
+                    type="text"
+                    value={lessonNotesEn}
+                    onChange={(e) => setLessonNotesEn(e.target.value)}
+                    placeholder="Lesson notes (EN)"
+                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                   />
-                  Allow as Free Preview / Sample Lesson
+                  <input
+                    type="text"
+                    value={lessonNotesHi}
+                    onChange={(e) => setLessonNotesHi(e.target.value)}
+                    placeholder="Lesson notes (HI)"
+                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Drip Release Date (optional)</span>
+                  <input
+                    type="datetime-local"
+                    value={lessonDripAt}
+                    onChange={(e) => setLessonDripAt(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
                 </label>
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={lessonPreview}
+                      onChange={(e) => setLessonPreview(e.target.checked)}
+                    />
+                    Free Preview
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={lessonAllowDownload}
+                      onChange={(e) => setLessonAllowDownload(e.target.checked)}
+                    />
+                    Allow Download
+                  </label>
+                </div>
                 <button
                   type="submit"
                   className="w-full py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
@@ -808,6 +945,127 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                   Store in Private Vault
                 </button>
               </form>
+            </div>
+          )}
+
+          {/* TAB: ANNOUNCEMENTS */}
+          {tab === 'announcements' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                <h2 className="font-display text-base font-bold text-slate-900">Published Course Announcements</h2>
+                {(ws.announcements || []).filter((a) => !selectedCourseId || a.course_id === selectedCourseId).length === 0 ? (
+                  <p className="text-sm text-slate-500">No announcements posted for this course yet.</p>
+                ) : (
+                  (ws.announcements || [])
+                    .filter((a) => !selectedCourseId || a.course_id === selectedCourseId)
+                    .map((a) => (
+                      <div key={a.id} className="border border-slate-200 rounded-lg p-3.5 flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <p className="text-sm font-bold text-slate-900">
+                            {a.is_pinned ? '📌 ' : ''}
+                            {a.title_en}
+                          </p>
+                          <p className="text-xs text-slate-600">{a.body_en}</p>
+                          <p className="text-[11px] font-mono text-slate-400">{a.created_at.slice(0, 10)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAnnouncement(a.id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          aria-label="Delete announcement"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+              <form onSubmit={handlePostAnnouncement} className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                <h2 className="font-display text-base font-bold text-slate-900">Post Announcement</h2>
+                <input
+                  required
+                  value={annTitleEn}
+                  onChange={(e) => setAnnTitleEn(e.target.value)}
+                  placeholder="Title (English)"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={annTitleHi}
+                  onChange={(e) => setAnnTitleHi(e.target.value)}
+                  placeholder="Title (Hindi — optional)"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <textarea
+                  required
+                  rows={3}
+                  value={annBodyEn}
+                  onChange={(e) => setAnnBodyEn(e.target.value)}
+                  placeholder="Message (English)"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <textarea
+                  rows={2}
+                  value={annBodyHi}
+                  onChange={(e) => setAnnBodyHi(e.target.value)}
+                  placeholder="Message (Hindi — optional)"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={annPinned} onChange={(e) => setAnnPinned(e.target.checked)} />
+                  Pin to top of course page
+                </label>
+                <button
+                  type="submit"
+                  className="w-full py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
+                >
+                  Publish Announcement
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* TAB: STUDENT Q&A REPLIES */}
+          {tab === 'qa' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <h2 className="font-display text-base font-bold text-slate-900">Student Questions & Faculty Replies</h2>
+              {(ws.questions || []).filter((q) => !selectedCourseId || q.course_id === selectedCourseId).length === 0 ? (
+                <p className="text-sm text-slate-500">No student questions submitted for this course yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {(ws.questions || [])
+                    .filter((q) => !selectedCourseId || q.course_id === selectedCourseId)
+                    .map((q) => (
+                      <div key={q.id} className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-slate-900">{q.user_name || 'Student'}</span>
+                          <span className="font-mono text-slate-400">{q.created_at.slice(0, 10)}</span>
+                        </div>
+                        <p className="text-sm text-slate-800">{q.question_text}</p>
+                        {q.reply_text && (
+                          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
+                            <span className="font-bold">Replied:</span> {q.reply_text}
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={replyDrafts[q.id] || ''}
+                            onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                            placeholder={q.reply_text ? 'Update faculty reply...' : 'Write a helpful answer...'}
+                            className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleReplyQuestion(q.id)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                          >
+                            Reply
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
 

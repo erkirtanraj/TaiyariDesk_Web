@@ -69,6 +69,42 @@ export function initializePhase4Schema(db: DatabaseSync): void {
       FOREIGN KEY (material_id) REFERENCES study_materials(id) ON DELETE CASCADE
     );
 
+    -- 3b. Course + Test Series Combo Bundles
+    CREATE TABLE IF NOT EXISTS course_bundles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title_en TEXT NOT NULL,
+      title_hi TEXT NOT NULL,
+      description_en TEXT DEFAULT '',
+      description_hi TEXT DEFAULT '',
+      thumbnail_url TEXT DEFAULT '',
+      price_paise INTEGER NOT NULL DEFAULT 0,
+      discount_price_paise INTEGER NOT NULL DEFAULT 0,
+      tax_rate_bps INTEGER NOT NULL DEFAULT 0,
+      validity_days INTEGER NOT NULL DEFAULT 365,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS course_bundle_courses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bundle_id INTEGER NOT NULL,
+      course_id INTEGER NOT NULL,
+      UNIQUE(bundle_id, course_id),
+      FOREIGN KEY (bundle_id) REFERENCES course_bundles(id) ON DELETE CASCADE,
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS course_bundle_test_series (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bundle_id INTEGER NOT NULL,
+      test_series_id INTEGER NOT NULL,
+      UNIQUE(bundle_id, test_series_id),
+      FOREIGN KEY (bundle_id) REFERENCES course_bundles(id) ON DELETE CASCADE,
+      FOREIGN KEY (test_series_id) REFERENCES test_series(id) ON DELETE CASCADE
+    );
+
     -- 4. Orders (all amounts stored in integer paise)
     CREATE TABLE IF NOT EXISTS orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -714,5 +750,43 @@ export function seedPhase4Database(db: DatabaseSync): void {
       300,
       2
     );
+  }
+
+  // 6. Seed Course + Test Series Combo Bundle
+  const cbCount = (db.prepare('SELECT COUNT(*) as c FROM course_bundles').get() as { c: number }).c;
+  if (cbCount === 0) {
+    const rrbCourse = db.prepare("SELECT id FROM courses WHERE slug = 'rrb-ntpc-cbt-master-batch'").get() as
+      | { id: number }
+      | undefined;
+    const rrbSeries = db.prepare("SELECT id FROM test_series WHERE slug = 'rrb-ntpc-cbt1-series'").get() as
+      | { id: number }
+      | undefined;
+    if (rrbCourse && rrbSeries) {
+      const cbRes = db.prepare(
+        `INSERT INTO course_bundles
+         (slug, title_en, title_hi, description_en, description_hi, thumbnail_url, price_paise, discount_price_paise, tax_rate_bps, validity_days, is_active, is_featured)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 365, 1, 1)`
+      ).run(
+        'rrb-ntpc-complete-video-plus-cbt-combo',
+        'RRB NTPC CBT-1 Complete Video Course + Test Series Combo',
+        'आरआरबी एनटीपीसी सीबीटी-1 संपूर्ण वीडियो कोर्स + टेस्ट सीरीज़ कॉम्बो',
+        'Unlock the full RRB NTPC Master Coaching Video Batch together with the paid RRB NTPC CBT-1 Rapid Practice Test Series for 365 days at combined savings.',
+        '365 दिनों के लिए आरआरबी एनटीपीसी मास्टर वीडियो बैच और सशुल्क सीबीटी-1 टेस्ट सीरीज़ एक साथ किफायती कॉम्बो में प्राप्त करें।',
+        '/src/assets/images/exam_railway_prep_1797252795019.jpg',
+        149900,
+        89900
+      );
+      const comboId = Number(cbRes.lastInsertRowid);
+      if (comboId > 0) {
+        db.prepare('INSERT OR IGNORE INTO course_bundle_courses (bundle_id, course_id) VALUES (?, ?)').run(
+          comboId,
+          rrbCourse.id
+        );
+        db.prepare('INSERT OR IGNORE INTO course_bundle_test_series (bundle_id, test_series_id) VALUES (?, ?)').run(
+          comboId,
+          rrbSeries.id
+        );
+      }
+    }
   }
 }

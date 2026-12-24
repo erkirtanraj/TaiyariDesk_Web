@@ -5,19 +5,24 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  Copy,
   Download,
   FileText,
   GraduationCap,
   Layers,
+  Megaphone,
   Plus,
+  Search,
   Settings,
   ShieldAlert,
+  Star,
+  Trash2,
   Upload,
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
-import type { CurriculumSubject, Locale } from '../types';
+import type { CourseAnnouncementItem, CourseReviewItem, CurriculumSubject, Locale } from '../types';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
 
 interface AdminLmsPayload {
@@ -96,6 +101,25 @@ interface AdminLmsPayload {
   }>;
   phase2Tests: Array<{ id: number; slug: string; title_en: string; title_hi: string }>;
   lmsSettings: Record<string, string>;
+  reviews?: CourseReviewItem[];
+  announcements?: CourseAnnouncementItem[];
+  canonicalSubjects?: Array<{ id: number; slug: string; subject_code: string; name_en: string; name_hi: string; exam_name_en: string }>;
+  courseSubjectLinks?: Array<{ course_id: number; subject_id: number }>;
+  summaryKpis?: {
+    totalCourses: number;
+    publishedCourses: number;
+    draftCourses: number;
+    totalModules: number;
+    totalChapters: number;
+    totalLessons: number;
+    activeEnrollments: number;
+    expiredEnrollments: number;
+    totalTestSeries: number;
+    totalTests: number;
+    totalAttempts: number;
+    courseRevenueInr: number;
+    testSeriesRevenueInr: number;
+  };
 }
 
 type AdminLmsSubTab =
@@ -104,6 +128,7 @@ type AdminLmsSubTab =
   | 'enrollments'
   | 'materials'
   | 'live'
+  | 'reviews'
   | 'certificates';
 
 interface AdminLmsModulesProps {
@@ -125,7 +150,20 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
   const [coursePrice, setCoursePrice] = useState('0');
   const [courseDiscount, setCourseDiscount] = useState('0');
   const [courseLevel, setCourseLevel] = useState('Beginner');
+  const [courseFormat, setCourseFormat] = useState('recorded');
+  const [courseValidityDays, setCourseValidityDays] = useState('365');
+  const [courseCapacity, setCourseCapacity] = useState('0');
+  const [courseCode, setCourseCode] = useState('');
+  const [courseBannerUrl, setCourseBannerUrl] = useState('');
   const [courseThumbUrl, setCourseThumbUrl] = useState('');
+  const [courseScheduledPublish, setCourseScheduledPublish] = useState('');
+  const [courseSubjectIds, setCourseSubjectIds] = useState<number[]>([]);
+  const [courseSearch, setCourseSearch] = useState('');
+  const [selectedCourseIds, setSelectedCourseIds] = useState<number[]>([]);
+  const [dragLesson, setDragLesson] = useState<{ chapterId: number; index: number } | null>(null);
+  const [annCourseId, setAnnCourseId] = useState('');
+  const [annTitleEn, setAnnTitleEn] = useState('');
+  const [annBodyEn, setAnnBodyEn] = useState('');
 
   // Instructor assignment form
   const [assignCourseId, setAssignCourseId] = useState('');
@@ -214,10 +252,17 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
           short_description_en: courseShortEn,
           description_en: courseShortEn,
           course_type: courseType,
+          course_format: courseFormat,
+          course_code: courseCode.trim() || undefined,
+          validity_days: Number(courseValidityDays || 365),
+          enrollment_capacity: Number(courseCapacity || 0),
+          scheduled_publish_at: courseScheduledPublish || null,
           price_inr: Number(coursePrice || 0),
           discount_price_inr: Number(courseDiscount || 0),
           level: courseLevel,
           thumbnail_url: courseThumbUrl.trim() || null,
+          banner_url: courseBannerUrl.trim() || null,
+          subject_ids: courseSubjectIds,
           status: 'published',
         },
       });
@@ -225,11 +270,75 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
       setCourseTitleHi('');
       setCourseShortEn('');
       setCourseThumbUrl('');
+      setCourseBannerUrl('');
+      setCourseCode('');
+      setCourseScheduledPublish('');
+      setCourseSubjectIds([]);
       onFlash('ok', 'Course created and published to the LMS catalog.');
       await loadOverview();
     } catch (err) {
       onFlash('err', err instanceof Error ? err.message : 'Failed to create course.');
     }
+  };
+
+  const handleDuplicateCourse = async (courseId: number) => {
+    try {
+      await apiRequest(`/api/admin/lms/courses/${courseId}/duplicate`, { method: 'POST' });
+      onFlash('ok', 'Course duplicated as draft.');
+      await loadOverview();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Duplicate failed.');
+    }
+  };
+
+  const handleDeleteCourse = async (courseId: number) => {
+    try {
+      await apiRequest(`/api/admin/lms/courses/${courseId}`, { method: 'DELETE' });
+      onFlash('ok', 'Course deleted.');
+      await loadOverview();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Cannot delete course with active enrollments.');
+    }
+  };
+
+  const handleBulkCourseAction = async (action: 'publish' | 'unpublish' | 'draft' | 'archive') => {
+    if (selectedCourseIds.length === 0) return;
+    try {
+      await apiRequest('/api/admin/lms/courses/bulk', {
+        method: 'POST',
+        body: { ids: selectedCourseIds, action },
+      });
+      setSelectedCourseIds([]);
+      onFlash('ok', `Updated ${selectedCourseIds.length} course(s) to ${action}.`);
+      await loadOverview();
+    } catch (err) {
+      onFlash('err', err instanceof Error ? err.message : 'Bulk action failed.');
+    }
+  };
+
+  const handleExportEnrollmentsCsv = () => {
+    if (!data) return;
+    const rows = [
+      ['Student Name', 'Email', 'Course', 'Type', 'Status', 'Completion %', 'Enrolled At', 'Expires At'],
+      ...data.enrollments.map((e) => [
+        e.student_name,
+        e.student_email,
+        e.course_title_en,
+        e.enrollment_type,
+        e.status,
+        String(e.completion_percent),
+        e.enrolled_at,
+        e.expires_at || '',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'taiyaridesk-enrollments.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleAssignInstructor = async (e: FormEvent) => {
@@ -358,6 +467,25 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
 
   return (
     <div className="space-y-6">
+      {/* KPI Overview Strip */}
+      {data.summaryKpis && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            ['Courses', `${data.summaryKpis.publishedCourses}/${data.summaryKpis.totalCourses}`],
+            ['Modules / Ch', `${data.summaryKpis.totalModules}/${data.summaryKpis.totalChapters}`],
+            ['Lessons', String(data.summaryKpis.totalLessons)],
+            ['Enrollments', String(data.summaryKpis.activeEnrollments)],
+            ['Test Series', `${data.summaryKpis.totalTestSeries} (${data.summaryKpis.totalTests} tests)`],
+            ['Course Rev', `₹${data.summaryKpis.courseRevenueInr.toLocaleString('en-IN')}`],
+          ].map(([label, val]) => (
+            <div key={label} className="bg-white border border-slate-200 rounded-xl p-3.5">
+              <p className="text-[11px] font-medium text-slate-500">{label}</p>
+              <p className="font-mono-num text-lg font-bold text-slate-900 mt-0.5">{val}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Sub-tab bar */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {(
@@ -367,6 +495,7 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
             ['enrollments', `Enrollments (${data.enrollments.length})`, Users],
             ['materials', 'Protected PDFs', FileText],
             ['live', 'Live Classes', Calendar],
+            ['reviews', `Reviews & Announcements (${(data.reviews || []).length})`, Star],
             ['certificates', 'Certificates & LMS Settings', Award],
           ] as const
         ).map(([key, label, Icon]) => (
@@ -389,37 +518,102 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <h3 className="font-display text-base font-bold text-slate-900">All LMS Courses ({data.courses.length})</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  All LMS Courses ({data.courses.length})
+                </h3>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={courseSearch}
+                    onChange={(e) => setCourseSearch(e.target.value)}
+                    placeholder="Filter courses..."
+                    className="pl-8 pr-3 py-1 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {selectedCourseIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs">
+                  <span className="font-semibold text-blue-900">{selectedCourseIds.length} selected:</span>
+                  {(['publish', 'unpublish', 'draft', 'archive'] as const).map((act) => (
+                    <button
+                      key={act}
+                      type="button"
+                      onClick={() => handleBulkCourseAction(act)}
+                      className="px-2.5 py-1 bg-white border border-blue-300 rounded font-semibold text-blue-800 capitalize cursor-pointer hover:bg-blue-100"
+                    >
+                      {act}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-2.5">
-                {data.courses.map((c) => (
+                {data.courses
+                  .filter((c) => !courseSearch.trim() || c.title_en.toLowerCase().includes(courseSearch.trim().toLowerCase()))
+                  .map((c) => (
                   <div
                     key={c.id}
                     className="border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div className="space-y-0.5">
-                      <p className="text-sm font-semibold text-slate-900">{c.title_en}</p>
-                      <p className="text-xs text-slate-500 font-mono">
-                        {c.category_name_en} · {c.course_type.toUpperCase()} · ₹{c.discount_price_inr || c.price_inr} ·{' '}
-                        {c.lesson_count} lessons · {c.enrolled_count} enrolled
-                      </p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedCourseIds.includes(c.id)}
+                        onChange={(e) =>
+                          setSelectedCourseIds((prev) =>
+                            e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                          )
+                        }
+                        className="mt-1"
+                        aria-label={`Select ${c.title_en}`}
+                      />
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-sm font-semibold text-slate-900">{c.title_en}</p>
+                        <p className="text-xs text-slate-500 font-mono">
+                          {c.category_name_en} · {c.course_type.toUpperCase()} · ₹{c.discount_price_inr || c.price_inr} ·{' '}
+                          {c.lesson_count} lessons · {c.enrolled_count} enrolled
+                        </p>
+                      </div>
                     </div>
-                    <select
-                      aria-label={`Status for ${c.title_en}`}
-                      value={c.status}
-                      onChange={async (e) => {
-                        await apiRequest(`/api/admin/lms/courses/${c.id}`, {
-                          method: 'PUT',
-                          body: { status: e.target.value },
-                        });
-                        onFlash('ok', `Course status updated to ${e.target.value}.`);
-                        loadOverview();
-                      }}
-                      className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="published">Published</option>
-                      <option value="draft">Draft</option>
-                      <option value="archived">Archived</option>
-                    </select>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <select
+                        aria-label={`Status for ${c.title_en}`}
+                        value={c.status}
+                        onChange={async (e) => {
+                          await apiRequest(`/api/admin/lms/courses/${c.id}`, {
+                            method: 'PUT',
+                            body: { status: e.target.value },
+                          });
+                          onFlash('ok', `Course status updated to ${e.target.value}.`);
+                          loadOverview();
+                        }}
+                        className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="published">Published</option>
+                        <option value="draft">Draft</option>
+                        <option value="unpublished">Unpublished</option>
+                        <option value="archived">Archived</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateCourse(c.id)}
+                        title="Duplicate Course"
+                        className="p-1.5 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCourse(c.id)}
+                        title="Delete Course (safe)"
+                        className="p-1.5 border border-red-200 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -528,29 +722,105 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
               aria-label="Course Thumbnail Image URL"
               value={courseThumbUrl}
               onChange={(e) => setCourseThumbUrl(e.target.value)}
-              placeholder="Course Cover Image URL (https://... or /assets/... optional)"
+              placeholder="Course Cover Image URL (optional)"
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
             <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={courseCode}
+                onChange={(e) => setCourseCode(e.target.value)}
+                placeholder="Course Code (e.g. TD-SSC-101)"
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                type="url"
+                value={courseBannerUrl}
+                onChange={(e) => setCourseBannerUrl(e.target.value)}
+                placeholder="Banner URL (optional)"
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
               <select
                 value={courseType}
                 onChange={(e) => setCourseType(e.target.value as 'free' | 'paid' | 'subscription')}
-                className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="px-2 py-2 text-xs border border-slate-300 rounded-lg bg-white"
               >
                 <option value="free">Free</option>
                 <option value="paid">Paid</option>
                 <option value="subscription">Subscription</option>
               </select>
               <select
+                value={courseFormat}
+                onChange={(e) => setCourseFormat(e.target.value)}
+                className="px-2 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="recorded">Recorded</option>
+                <option value="live">Live</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="foundation">Foundation</option>
+                <option value="crash">Crash Course</option>
+                <option value="exam_specific">Exam-Specific</option>
+                <option value="practice">Practice-Based</option>
+                <option value="premium">Premium</option>
+              </select>
+              <select
                 value={courseLevel}
                 onChange={(e) => setCourseLevel(e.target.value)}
-                className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="px-2 py-2 text-xs border border-slate-300 rounded-lg bg-white"
               >
                 <option value="Beginner">Beginner</option>
                 <option value="Intermediate">Intermediate</option>
                 <option value="Advanced">Advanced</option>
               </select>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                min={0}
+                value={courseValidityDays}
+                onChange={(e) => setCourseValidityDays(e.target.value)}
+                placeholder="Validity (days)"
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                type="number"
+                min={0}
+                value={courseCapacity}
+                onChange={(e) => setCourseCapacity(e.target.value)}
+                placeholder="Capacity (0 = unlimited)"
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600">Scheduled Publish (optional)</span>
+              <input
+                type="datetime-local"
+                value={courseScheduledPublish}
+                onChange={(e) => setCourseScheduledPublish(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </label>
+            {data.canonicalSubjects && data.canonicalSubjects.length > 0 && (
+              <div className="border border-slate-200 rounded-lg p-2.5 max-h-28 overflow-y-auto space-y-1">
+                <p className="text-[11px] font-semibold text-slate-600">Link Canonical Subjects:</p>
+                {data.canonicalSubjects.map((cs) => (
+                  <label key={cs.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={courseSubjectIds.includes(cs.id)}
+                      onChange={(e) =>
+                        setCourseSubjectIds((prev) =>
+                          e.target.checked ? [...prev, cs.id] : prev.filter((id) => id !== cs.id)
+                        )
+                      }
+                    />
+                    <span>{cs.name_en} ({cs.exam_name_en})</span>
+                  </label>
+                ))}
+              </div>
+            )}
             {courseType !== 'free' && (
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -632,7 +902,25 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
                         {ch.lessons.map((l, lIdx) => (
                           <div
                             key={l.id}
-                            className="flex items-center justify-between bg-slate-50 px-2.5 py-1.5 rounded text-xs"
+                            draggable
+                            onDragStart={() => setDragLesson({ chapterId: ch.id, index: lIdx })}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={async () => {
+                              if (!dragLesson || dragLesson.chapterId !== ch.id || dragLesson.index === lIdx || !builderCourseId) {
+                                setDragLesson(null);
+                                return;
+                              }
+                              const ordered = ch.lessons.map((x) => x.id);
+                              const [moved] = ordered.splice(dragLesson.index, 1);
+                              ordered.splice(lIdx, 0, moved);
+                              setDragLesson(null);
+                              await apiRequest('/api/lms/reorder', {
+                                method: 'POST',
+                                body: { entity: 'lesson', course_id: builderCourseId, ordered_ids: ordered },
+                              });
+                              loadOverview();
+                            }}
+                            className="flex items-center justify-between bg-slate-50 px-2.5 py-1.5 rounded text-xs cursor-grab active:cursor-grabbing"
                           >
                             <span>
                               {lIdx + 1}. {l.title_en} <span className="font-mono text-slate-400">[{l.lesson_type}]</span>
@@ -651,6 +939,18 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
                                 className="p-1 border border-slate-200 rounded bg-white cursor-pointer"
                               >
                                 <ArrowDown className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await apiRequest(`/api/lms/lessons/${l.id}`, { method: 'DELETE' });
+                                  onFlash('ok', 'Lesson deleted.');
+                                  loadOverview();
+                                }}
+                                className="p-1 border border-red-200 rounded bg-white text-red-600 cursor-pointer"
+                                aria-label={`Delete ${l.title_en}`}
+                              >
+                                <Trash2 className="w-3 h-3" />
                               </button>
                             </div>
                           </div>
@@ -799,10 +1099,16 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
                   onChange={(e) => setNewLessonType(e.target.value)}
                   className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                 >
+                  <option value="video">Protected / Direct Video</option>
                   <option value="youtube">YouTube Video</option>
-                  <option value="text">Text Lesson</option>
                   <option value="pdf">PDF Notes</option>
+                  <option value="audio">Audio Lesson</option>
+                  <option value="text">Text Lesson</option>
+                  <option value="live">Live Class Lesson</option>
+                  <option value="assignment">Assignment Lesson</option>
                   <option value="practice_test">Practice Test (Phase 2 CBT)</option>
+                  <option value="external">External Resource</option>
+                  <option value="downloadable">Downloadable Material</option>
                 </select>
                 {newLessonType === 'practice_test' ? (
                   <select
@@ -917,7 +1223,17 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
             </button>
           </form>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5 overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 overflow-x-auto space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-bold text-slate-900">Enrollment Records</h3>
+              <button
+                type="button"
+                onClick={handleExportEnrollmentsCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            </div>
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 uppercase">
@@ -1106,6 +1422,135 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
               Schedule Session
             </button>
           </form>
+        </div>
+      )}
+
+      {/* 5B. REVIEWS & ANNOUNCEMENTS MODERATION */}
+      {subTab === 'reviews' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <Star className="w-4 h-4 text-amber-500" /> Student Course Reviews ({(data.reviews || []).length})
+            </h3>
+            {(data.reviews || []).length === 0 ? (
+              <p className="text-xs text-slate-500">No student reviews submitted yet.</p>
+            ) : (
+              (data.reviews || []).map((rv) => (
+                <div key={rv.id} className="border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">
+                      {rv.user_name || 'Student'} · {rv.rating}/5 ★
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={rv.status || 'approved'}
+                        onChange={async (e) => {
+                          await apiRequest(`/api/admin/lms/reviews/${rv.id}`, {
+                            method: 'PUT',
+                            body: { status: e.target.value },
+                          });
+                          onFlash('ok', 'Review status updated.');
+                          loadOverview();
+                        }}
+                        className="px-2 py-1 border border-slate-300 rounded bg-white"
+                      >
+                        <option value="approved">Approved</option>
+                        <option value="pending">Pending</option>
+                        <option value="hidden">Hidden</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiRequest(`/api/admin/lms/reviews/${rv.id}`, { method: 'DELETE' });
+                          onFlash('ok', 'Review deleted.');
+                          loadOverview();
+                        }}
+                        className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        aria-label="Delete review"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {rv.title && <p className="font-bold text-slate-800">{rv.title}</p>}
+                  {rv.comment && <p className="text-slate-600">{rv.comment}</p>}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <Megaphone className="w-4 h-4 text-blue-700" /> Course Announcements
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cid = annCourseId || String(data.courses[0]?.id || '');
+                if (!cid || !annTitleEn.trim()) return;
+                await apiRequest(`/api/lms/courses/${cid}/announcements`, {
+                  method: 'POST',
+                  body: { title_en: annTitleEn, body_en: annBodyEn, is_pinned: 1 },
+                });
+                setAnnTitleEn('');
+                setAnnBodyEn('');
+                onFlash('ok', 'Announcement published.');
+                loadOverview();
+              }}
+              className="space-y-2.5"
+            >
+              <select
+                value={annCourseId || String(data.courses[0]?.id || '')}
+                onChange={(e) => setAnnCourseId(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                {data.courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title_en}
+                  </option>
+                ))}
+              </select>
+              <input
+                required
+                value={annTitleEn}
+                onChange={(e) => setAnnTitleEn(e.target.value)}
+                placeholder="Announcement Title"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <textarea
+                required
+                rows={2}
+                value={annBodyEn}
+                onChange={(e) => setAnnBodyEn(e.target.value)}
+                placeholder="Announcement Message"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <button type="submit" className="w-full py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg cursor-pointer">
+                Publish Announcement
+              </button>
+            </form>
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              {(data.announcements || []).map((a) => (
+                <div key={a.id} className="flex items-start justify-between gap-2 text-xs bg-slate-50 p-2.5 rounded-lg">
+                  <div>
+                    <p className="font-bold text-slate-900">{a.title_en}</p>
+                    <p className="text-slate-600">{a.body_en}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await apiRequest(`/api/lms/announcements/${a.id}`, { method: 'DELETE' });
+                      loadOverview();
+                    }}
+                    className="p-1 text-red-600 cursor-pointer"
+                    aria-label="Delete announcement"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

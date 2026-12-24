@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   FileQuestion,
   Layers,
+  Lock,
   Play,
   Search,
   ShoppingCart,
@@ -23,6 +25,8 @@ import type {
   LeaderboardEntryItem,
   Locale,
   PublicTestSummary,
+  SubjectItem,
+  TestSeriesDetailPayload,
   TestSeriesItem,
 } from '../types';
 import type { AppView } from './Navbar';
@@ -54,7 +58,14 @@ export function TestSeriesCatalog({
   onNavigate,
 }: TestSeriesCatalogProps) {
   const [selectedCat, setSelectedCat] = useState(initialCategory);
+  const [selectedSubject, setSelectedSubject] = useState('');
+  const [seriesTypeFilter, setSeriesTypeFilter] = useState('');
+  const [paidFilter, setPaidFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [difficultyFilter, setDifficultyFilter] = useState('');
+  const [languageFilter, setLanguageFilter] = useState('');
+  const [sortBy, setSortBy] = useState('popular');
   const [query, setQuery] = useState('');
+  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [series, setSeries] = useState<TestSeriesItem[]>([]);
   const [freeTests, setFreeTests] = useState<PublicTestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,12 +81,25 @@ export function TestSeriesCatalog({
   } | null>(null);
   const [lbLoading, setLbLoading] = useState(false);
 
+  useEffect(() => {
+    apiRequest<{ subjects: SubjectItem[] }>('/api/public/subjects')
+      .then((res) => setSubjects(res.subjects || []))
+      .catch(() => {});
+  }, []);
+
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
     try {
       const params = new URLSearchParams();
       if (selectedCat && selectedCat !== 'all') params.set('category', selectedCat);
+      if (selectedSubject) params.set('subject', selectedSubject);
+      if (seriesTypeFilter) params.set('type', seriesTypeFilter);
+      if (paidFilter === 'free') params.set('is_paid', '0');
+      if (paidFilter === 'paid') params.set('is_paid', '1');
+      if (difficultyFilter) params.set('difficulty', difficultyFilter);
+      if (languageFilter) params.set('language', languageFilter);
+      if (sortBy) params.set('sort', sortBy);
       if (query.trim()) params.set('q', query.trim());
       const res = await apiRequest<{ series: TestSeriesItem[]; freeTests: PublicTestSummary[] }>(
         `/api/public/test-series?${params.toString()}`
@@ -87,7 +111,7 @@ export function TestSeriesCatalog({
     } finally {
       setLoading(false);
     }
-  }, [selectedCat, query]);
+  }, [selectedCat, selectedSubject, seriesTypeFilter, paidFilter, difficultyFilter, languageFilter, sortBy, query]);
 
   useEffect(() => {
     loadCatalog();
@@ -239,6 +263,78 @@ export function TestSeriesCatalog({
               </button>
             );
           })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by subject"
+            value={selectedSubject}
+            onChange={(e) => setSelectedSubject(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="">{locale === 'hi' ? 'सभी विषय' : 'All Subjects'}</option>
+            {subjects.map((sub) => (
+              <option key={sub.id} value={sub.slug}>
+                {pickLocale(locale, sub.name_en, sub.name_hi)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by access"
+            value={paidFilter}
+            onChange={(e) => setPaidFilter(e.target.value as 'all' | 'free' | 'paid')}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="all">{locale === 'hi' ? 'सभी (निःशुल्क/पेड)' : 'All Access'}</option>
+            <option value="free">{locale === 'hi' ? 'निःशुल्क' : 'Free'}</option>
+            <option value="paid">{locale === 'hi' ? 'सशुल्क' : 'Paid'}</option>
+          </select>
+          <select
+            aria-label="Filter by test series type"
+            value={seriesTypeFilter}
+            onChange={(e) => setSeriesTypeFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="">{locale === 'hi' ? 'सभी प्रकार' : 'All Types'}</option>
+            <option value="full_length">Full-Length</option>
+            <option value="sectional">Sectional</option>
+            <option value="chapter_wise">Chapter-Wise</option>
+            <option value="pyq">Previous Year (PYQ)</option>
+            <option value="daily_practice">Daily Practice</option>
+          </select>
+          <select
+            aria-label="Filter by difficulty"
+            value={difficultyFilter}
+            onChange={(e) => setDifficultyFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="">{locale === 'hi' ? 'सभी कठिनाई' : 'All Difficulty'}</option>
+            <option value="Beginner">Beginner</option>
+            <option value="Intermediate">Intermediate</option>
+            <option value="Advanced">Advanced</option>
+          </select>
+          <select
+            aria-label="Filter by language"
+            value={languageFilter}
+            onChange={(e) => setLanguageFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="">{locale === 'hi' ? 'सभी भाषाएं' : 'All Languages'}</option>
+            <option value="Bilingual">Bilingual</option>
+            <option value="English">English</option>
+            <option value="Hindi">Hindi</option>
+          </select>
+          <select
+            aria-label="Sort test series"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="popular">{locale === 'hi' ? 'लोकप्रिय' : 'Most Attempted'}</option>
+            <option value="newest">{locale === 'hi' ? 'नवीनतम' : 'Newest'}</option>
+            <option value="price_asc">{locale === 'hi' ? 'कीमत: कम से अधिक' : 'Price: Low to High'}</option>
+            <option value="price_desc">{locale === 'hi' ? 'कीमत: अधिक से कम' : 'Price: High to Low'}</option>
+          </select>
         </div>
         </div>
 
@@ -422,14 +518,33 @@ export function TestSeriesCatalog({
                           <span className="font-mono-num">{s.tests.length} Tests</span>
                         </p>
                         <h3 className="font-display text-xl font-bold text-slate-900 mt-1">
-                          {pickLocale(locale, s.title_en, s.title_hi)}
+                          <button
+                            type="button"
+                            onClick={() => onNavigate({ type: 'test-series-detail', slug: s.slug })}
+                            className="hover:text-blue-700 hover:underline text-left cursor-pointer"
+                          >
+                            {pickLocale(locale, s.title_en, s.title_hi)}
+                          </button>
                         </h3>
                         <p className="text-sm text-slate-700 mt-1.5 max-w-3xl leading-relaxed">
                           {pickLocale(locale, s.description_en, s.description_hi)}
                         </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          {s.difficulty && <span>{s.difficulty}</span>}
+                          {s.language && <span>· {s.language}</span>}
+                          {s.validity_days ? <span>· {s.validity_days}d validity</span> : null}
+                          <button
+                            type="button"
+                            onClick={() => onNavigate({ type: 'test-series-detail', slug: s.slug })}
+                            className={`font-bold ${tone.ctaText} inline-flex items-center gap-1 cursor-pointer ml-1`}
+                          >
+                            {locale === 'hi' ? 'पूरा विवरण देखें' : 'View Full Series'}
+                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                       <div className="text-left md:text-right shrink-0 space-y-2">
-                        {s.is_paid ? (
+                        {s.is_paid && !s.has_access ? (
                           <>
                             <div>
                               <p className="font-mono-num text-xl font-bold text-slate-900">
@@ -451,7 +566,13 @@ export function TestSeriesCatalog({
                         ) : (
                           <p className="text-sm font-bold text-emerald-700 inline-flex items-center gap-1">
                             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                            {locale === 'hi' ? 'निःशुल्क अभ्यास' : 'Free Access'}
+                            {s.is_paid
+                              ? locale === 'hi'
+                                ? 'अनलॉक्ड एक्सेस'
+                                : 'Unlocked Access'
+                              : locale === 'hi'
+                              ? 'निःशुल्क अभ्यास'
+                              : 'Free Access'}
                           </p>
                         )}
                       </div>
@@ -580,6 +701,300 @@ export function TestSeriesCatalog({
           </div>
         </div>
       )}
+      </div>
+    </main>
+  );
+}
+
+export function TestSeriesDetailView({
+  slug,
+  locale,
+  user,
+  onNavigate,
+}: {
+  slug: string;
+  locale: Locale;
+  user: AuthUser | null;
+  onNavigate: (view: AppView) => void;
+}) {
+  const [payload, setPayload] = useState<TestSeriesDetailPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [startingTestId, setStartingTestId] = useState<number | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const loadDetail = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest<TestSeriesDetailPayload>(`/api/public/test-series/${encodeURIComponent(slug)}`);
+      setPayload(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load test series.');
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
+
+  const handleStartTest = async (testId: number, activeAttemptId?: number | null) => {
+    if (!user) {
+      onNavigate({ type: 'auth', mode: 'login' });
+      return;
+    }
+    if (activeAttemptId) {
+      onNavigate({ type: 'cbt', attemptId: activeAttemptId });
+      return;
+    }
+    setStartingTestId(testId);
+    setErrorMsg('');
+    try {
+      const res = await apiRequest<{ attemptId: number }>(`/api/cbt/tests/${testId}/start`, { method: 'POST' });
+      onNavigate({ type: 'cbt', attemptId: res.attemptId });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not start mock test.');
+    } finally {
+      setStartingTestId(null);
+    }
+  };
+
+  const handleBuy = async (seriesId: number) => {
+    if (!user) {
+      onNavigate({ type: 'auth', mode: 'login' });
+      return;
+    }
+    try {
+      await apiRequest('/api/cart/items', {
+        method: 'POST',
+        body: { product_type: 'test_series', product_id: seriesId },
+      });
+      onNavigate({ type: 'checkout' });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add test series to cart.');
+    }
+  };
+
+  if (loading) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="h-56 rounded-2xl bg-slate-200/70 animate-pulse" />
+      </main>
+    );
+  }
+
+  if (!payload) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+          <p className="font-semibold text-slate-900">{errorMsg || 'Test series not found.'}</p>
+          <button
+            type="button"
+            onClick={() => onNavigate({ type: 'test-series' })}
+            className="px-4 py-2 text-sm font-semibold text-white bg-blue-700 rounded-lg cursor-pointer"
+          >
+            {locale === 'hi' ? 'सभी टेस्ट सीरीज़ देखें' : 'Browse All Test Series'}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const { series, tests, offers } = payload;
+  const effectivePrice = series.discount_price_inr > 0 ? series.discount_price_inr : series.price_inr;
+
+  return (
+    <main className="academic-bg-section min-h-[75vh]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-8">
+        <section className="overflow-hidden rounded-2xl bg-white/95 border border-blue-200/80 shadow-md">
+          <div
+            className="h-1 w-full"
+            style={{
+              background:
+                'linear-gradient(90deg, var(--rgb-red, #dc2626) 0%, var(--rgb-green, #16a34a) 50%, var(--rgb-blue, #2563eb) 100%)',
+            }}
+            aria-hidden="true"
+          />
+          <div className="bg-gradient-to-r from-[#1e3a8a] via-[#1d4ed8] to-[#b91c1c] p-6 sm:p-8 text-white">
+            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
+              <div className="space-y-2 max-w-3xl">
+                <p className="text-xs font-semibold text-amber-200 no-justify">
+                  {pickLocale(locale, series.category_name_en, series.category_name_hi)} ·{' '}
+                  {pickLocale(locale, series.exam_name_en, series.exam_name_hi)}
+                  {series.subject_name_en ? ` · ${pickLocale(locale, series.subject_name_en, series.subject_name_hi || series.subject_name_en)}` : ''}
+                </p>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                  {pickLocale(locale, series.title_en, series.title_hi)}
+                </h1>
+                <p className="text-sm sm:text-base text-blue-100 leading-relaxed no-justify">
+                  {pickLocale(locale, series.description_en, series.description_hi)}
+                </p>
+                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-blue-100 font-mono-num">
+                  <span>{tests.length} {locale === 'hi' ? 'टेस्ट' : 'CBT Tests'}</span>
+                  {series.difficulty && <span>· {series.difficulty}</span>}
+                  {series.language && <span>· {series.language}</span>}
+                  {series.validity_days ? <span>· {series.validity_days}d validity</span> : null}
+                  {series.instructor_name && <span>· {series.instructor_name}</span>}
+                </div>
+              </div>
+
+              <div className="bg-white text-slate-900 rounded-xl p-5 min-w-[240px] shrink-0 space-y-3 shadow-sm">
+                {series.is_paid && !series.has_access ? (
+                  <>
+                    <div className="flex items-baseline gap-2 font-mono-num">
+                      <span className="font-display text-3xl font-bold text-slate-900">₹{effectivePrice}</span>
+                      {series.discount_price_inr > 0 && series.discount_price_inr < series.price_inr && (
+                        <span className="text-sm text-slate-500 line-through">₹{series.price_inr}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleBuy(series.id)}
+                      className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <ShoppingCart className="w-4 h-4" />
+                      {locale === 'hi' ? 'अभी खरीदें' : 'Buy Test Series'}
+                    </button>
+                  </>
+                ) : (
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-emerald-700 inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      {series.is_paid
+                        ? locale === 'hi'
+                          ? 'अनलॉक्ड सीरीज़'
+                          : 'Access Unlocked'
+                        : locale === 'hi'
+                        ? 'निःशुल्क टेस्ट सीरीज़'
+                        : 'Free Test Series'}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {locale === 'hi' ? 'नीचे किसी भी पेपर से शुरू करें।' : 'Launch any paper below directly in CBT mode.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {offers.length > 0 && (
+            <div className="px-6 py-4 bg-emerald-50/60 border-t border-emerald-200/70 flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold text-emerald-900">{locale === 'hi' ? 'उपलब्ध ऑफ़र:' : 'Active Offers:'}</span>
+              {offers.map((o) => (
+                <button
+                  key={o.code}
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(o.code).catch(() => {});
+                    setCopiedCode(o.code);
+                    setTimeout(() => setCopiedCode(null), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-emerald-300 rounded-md font-mono font-semibold text-emerald-800 cursor-pointer hover:bg-emerald-50"
+                >
+                  <Copy className="w-3 h-3" />
+                  {o.code} ({o.discount_type === 'percentage' ? `${o.discount_value}% OFF` : `₹${Math.round(o.discount_value / 100)} OFF`})
+                  {copiedCode === o.code && <span className="text-emerald-700">✓</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {errorMsg && (
+          <div role="alert" className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+            {errorMsg}
+          </div>
+        )}
+
+        <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {locale === 'hi' ? 'शामिल CBT मॉक टेस्ट' : 'Included CBT Mock Tests'} ({tests.length})
+            </h2>
+            {series.passing_percentage ? (
+              <span className="text-xs font-mono text-slate-600">
+                Pass benchmark: {series.passing_percentage}%
+              </span>
+            ) : null}
+          </div>
+
+          {tests.length === 0 ? (
+            <p className="p-6 text-sm text-slate-500">
+              {locale === 'hi' ? 'इस सीरीज़ में अभी कोई टेस्ट प्रकाशित नहीं है।' : 'No tests published in this series yet.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {tests.map((tItem, idx) => {
+                const locked = !tItem.has_access && !tItem.is_free;
+                return (
+                  <div
+                    key={tItem.id}
+                    className="p-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-slate-500 font-mono-num">
+                        #{String(idx + 1).padStart(2, '0')} · {tItem.test_type.toUpperCase()}
+                        {tItem.is_free ? (
+                          <span className="ml-2 text-emerald-700 font-bold">FREE</span>
+                        ) : locked ? (
+                          <span className="ml-2 text-amber-700 font-bold">LOCKED</span>
+                        ) : (
+                          <span className="ml-2 text-blue-700 font-bold">UNLOCKED</span>
+                        )}
+                      </p>
+                      <h3 className="font-display text-base font-bold text-slate-900">
+                        {pickLocale(locale, tItem.title_en, tItem.title_hi)}
+                      </h3>
+                      <p className="text-xs text-slate-600 font-mono-num">
+                        {tItem.question_count} Qs · {tItem.total_marks} Marks ·{' '}
+                        {formatMinutes(tItem.duration_seconds, locale)} · Pass: {tItem.passing_marks}
+                        {typeof tItem.remaining_attempts === 'number' && !locked && (
+                          <> · {tItem.remaining_attempts}/{tItem.max_attempts} attempts left</>
+                        )}
+                        {tItem.best_score !== null && tItem.best_score !== undefined && (
+                          <> · Best: {tItem.best_score}/{tItem.total_marks}</>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {locked ? (
+                        <button
+                          type="button"
+                          onClick={() => handleBuy(series.id)}
+                          className="px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          {locale === 'hi' ? 'अनलॉक करने के लिए खरीदें' : 'Buy to Unlock'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={startingTestId === tItem.id || (tItem.remaining_attempts === 0 && !tItem.active_attempt_id)}
+                          onClick={() => handleStartTest(tItem.id, tItem.active_attempt_id)}
+                          className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          {startingTestId === tItem.id
+                            ? 'Starting...'
+                            : tItem.active_attempt_id
+                            ? locale === 'hi'
+                              ? 'टेस्ट जारी रखें'
+                              : 'Resume CBT'
+                            : locale === 'hi'
+                            ? 'टेस्ट शुरू करें'
+                            : 'Start Test'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
     </main>
   );

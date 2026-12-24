@@ -152,6 +152,9 @@ export function AdminDashboard({
   const [subjExamId, setSubjExamId] = useState('');
   const [subjNameEn, setSubjNameEn] = useState('');
   const [subjNameHi, setSubjNameHi] = useState('');
+  const [subjCode, setSubjCode] = useState('');
+  const [subjIconName, setSubjIconName] = useState('');
+  const [subjImageUrl, setSubjImageUrl] = useState('');
   const [topicSubjId, setTopicSubjId] = useState('');
   const [topicNameEn, setTopicNameEn] = useState('');
   const [topicNameHi, setTopicNameHi] = useState('');
@@ -384,10 +387,20 @@ export function AdminDashboard({
     try {
       await apiRequest('/api/admin/subjects', {
         method: 'POST',
-        body: { exam_id: Number(subjExamId), name_en: subjNameEn, name_hi: subjNameHi || subjNameEn },
+        body: {
+          exam_id: Number(subjExamId),
+          name_en: subjNameEn,
+          name_hi: subjNameHi || subjNameEn,
+          subject_code: subjCode.trim() || undefined,
+          icon_name: subjIconName.trim() || undefined,
+          image_url: subjImageUrl.trim() || undefined,
+        },
       });
       setSubjNameEn('');
       setSubjNameHi('');
+      setSubjCode('');
+      setSubjIconName('');
+      setSubjImageUrl('');
       flash('ok', 'Subject added.');
       await loadAcademics();
       onSettingsUpdated();
@@ -1193,7 +1206,7 @@ export function AdminDashboard({
               {academicSubTab === 'subjects' && (
                 <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
                   {can('academics.manage') && (
-                    <form onSubmit={handleCreateSubject} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <form onSubmit={handleCreateSubject} className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                       <select
                         aria-label="Subject Examination"
                         value={subjExamId}
@@ -1221,13 +1234,36 @@ export function AdminDashboard({
                         onChange={(e) => setSubjNameHi(e.target.value)}
                         className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
-                      <button
-                        type="submit"
-                        style={{ backgroundColor: 'var(--brand-primary)' }}
-                        className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer"
-                      >
-                        Add Subject
-                      </button>
+                      <input
+                        aria-label="Subject Code"
+                        placeholder="Code (e.g. MATH)"
+                        value={subjCode}
+                        onChange={(e) => setSubjCode(e.target.value.toUpperCase())}
+                        className="px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        aria-label="Subject Icon Name"
+                        placeholder="Icon (e.g. Calculator)"
+                        value={subjIconName}
+                        onChange={(e) => setSubjIconName(e.target.value)}
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          aria-label="Subject Image URL"
+                          placeholder="Image URL"
+                          value={subjImageUrl}
+                          onChange={(e) => setSubjImageUrl(e.target.value)}
+                          className="min-w-0 flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        />
+                        <button
+                          type="submit"
+                          style={{ backgroundColor: 'var(--brand-primary)' }}
+                          className="px-4 py-2 text-sm font-semibold text-white rounded-lg shrink-0 cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
                     </form>
                   )}
 
@@ -1236,6 +1272,7 @@ export function AdminDashboard({
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
                           <th className="py-2.5 px-3">Subject</th>
+                          <th className="py-2.5 px-3">Code</th>
                           <th className="py-2.5 px-3">Examination</th>
                           <th className="py-2.5 px-3 text-right">Topics</th>
                           <th className="py-2.5 px-3 text-right">Action</th>
@@ -1245,8 +1282,22 @@ export function AdminDashboard({
                         {academics.subjects.map((s) => (
                           <tr key={s.id}>
                             <td className="py-3 px-3">
-                              <p className="font-semibold text-slate-900 no-justify">{s.name_en}</p>
-                              <p className="text-xs text-slate-500">{s.name_hi}</p>
+                              <div className="flex items-center gap-2.5">
+                                {s.image_url && (
+                                  <img
+                                    src={s.image_url}
+                                    alt={s.name_en}
+                                    className="w-8 h-8 rounded object-cover border border-slate-200 shrink-0"
+                                  />
+                                )}
+                                <div>
+                                  <p className="font-semibold text-slate-900 no-justify">{s.name_en}</p>
+                                  <p className="text-xs text-slate-500">{s.name_hi}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 font-mono text-xs font-semibold text-slate-700">
+                              {s.subject_code || '—'}
                             </td>
                             <td className="py-3 px-3 text-slate-600">{s.exam_name_en}</td>
                             <td className="py-3 px-3 text-right font-mono-num">{s.topic_count ?? 0}</td>

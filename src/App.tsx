@@ -5,7 +5,7 @@ import { useGlobalFastForwardNumbers } from './components/AnimatedNumber';
 import { AuthViews } from './components/AuthViews';
 import { CbtExamRunner } from './components/CbtExamRunner';
 import { CertificateVerifyView, CourseCatalog, CourseDetailView } from './components/CourseCatalog';
-import { CmsPageView, ContactView, ExamDetailView, ExamDirectory } from './components/ExamCatalog';
+import { CmsPageView, ContactView, ExamDetailView, ExamDirectory, SubjectDetailView } from './components/ExamCatalog';
 import { ExamResultView } from './components/ExamResultView';
 import { InstructorDashboard } from './components/InstructorDashboard';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -13,7 +13,7 @@ import { Navbar, type AppView } from './components/Navbar';
 import { Footer, PublicPortal } from './components/PublicPortal';
 import { CartCheckoutView, StorefrontView } from './components/StorefrontAndCheckout';
 import { StudentDashboard } from './components/StudentDashboard';
-import { TestSeriesCatalog } from './components/TestSeriesCatalog';
+import { TestSeriesCatalog, TestSeriesDetailView } from './components/TestSeriesCatalog';
 import { apiRequest, setAuthToken } from './lib/api';
 import { setActiveCardPaletteMode } from './lib/catalogMedia';
 import { applyThemeToDocument, mergeSiteSettings } from './lib/themeSettings';
@@ -33,13 +33,80 @@ function isScopedInstructorUser(u: AuthUser | null): boolean {
   return !isGlobalAdminUser(u) && (u.roles.includes('instructor') || u.permissions.includes('lms.instructor'));
 }
 
+function viewToPath(v: AppView): string | null {
+  switch (v.type) {
+    case 'home':
+      return '/';
+    case 'courses':
+      return v.categorySlug ? `/courses?category=${encodeURIComponent(v.categorySlug)}` : '/courses';
+    case 'course-detail':
+      return `/courses/${encodeURIComponent(v.slug)}`;
+    case 'test-series':
+      return v.categorySlug ? `/test-series?category=${encodeURIComponent(v.categorySlug)}` : '/test-series';
+    case 'test-series-detail':
+      return `/test-series/${encodeURIComponent(v.slug)}`;
+    case 'exams':
+      return v.categorySlug ? `/exams?category=${encodeURIComponent(v.categorySlug)}` : '/exams';
+    case 'exam-detail':
+      return `/exams/${encodeURIComponent(v.slug)}`;
+    case 'subject-detail':
+      return `/subjects/${encodeURIComponent(v.slug)}`;
+    case 'store':
+      return '/store';
+    case 'contact':
+      return '/contact';
+    case 'verify-certificate':
+      return v.code ? `/verify-certificate?code=${encodeURIComponent(v.code)}` : '/verify-certificate';
+    case 'page':
+      return `/pages/${encodeURIComponent(v.slug)}`;
+    default:
+      return null;
+  }
+}
+
+function pathToView(pathname: string, search: string): AppView {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+  const categorySlug = params.get('category') || undefined;
+  const code = params.get('code') || undefined;
+
+  if (clean === '/') return { type: 'home' };
+  if (clean === '/courses') return { type: 'courses', categorySlug };
+  if (clean.startsWith('/courses/')) {
+    const slug = decodeURIComponent(clean.slice('/courses/'.length));
+    if (slug) return { type: 'course-detail', slug };
+  }
+  if (clean === '/test-series') return { type: 'test-series', categorySlug };
+  if (clean.startsWith('/test-series/')) {
+    const slug = decodeURIComponent(clean.slice('/test-series/'.length));
+    if (slug) return { type: 'test-series-detail', slug };
+  }
+  if (clean === '/exams') return { type: 'exams', categorySlug, initialQuery: params.get('q') || undefined };
+  if (clean.startsWith('/exams/')) {
+    const slug = decodeURIComponent(clean.slice('/exams/'.length));
+    if (slug) return { type: 'exam-detail', slug };
+  }
+  if (clean.startsWith('/subjects/')) {
+    const slug = decodeURIComponent(clean.slice('/subjects/'.length));
+    if (slug) return { type: 'subject-detail', slug };
+  }
+  if (clean === '/store') return { type: 'store' };
+  if (clean === '/contact') return { type: 'contact' };
+  if (clean === '/verify-certificate') return { type: 'verify-certificate', code };
+  if (clean.startsWith('/pages/')) {
+    const slug = decodeURIComponent(clean.slice('/pages/'.length));
+    if (slug) return { type: 'page', slug };
+  }
+  return { type: 'home' };
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<PublicBootstrap | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [adminSetupRequired, setAdminSetupRequired] = useState(false);
   const [pendingVerifyToken, setPendingVerifyToken] = useState<string | undefined>(undefined);
   const [locale, setLocale] = useState<Locale>('en');
-  const [view, setView] = useState<AppView>({ type: 'home' });
+  const [view, setView] = useState<AppView>(() => pathToView(window.location.pathname, window.location.search));
   const [referralCodeParam, setReferralCodeParam] = useState<string>('');
   const [previewSettings, setPreviewSettings] = useState<Record<string, string> | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -113,7 +180,16 @@ export default function App() {
     applyThemeToDocument(previewSettings || bootstrap.settings);
   }, [bootstrap, previewSettings]);
 
-  // SEO robots directive: noindex private student/instructor/admin/classroom/checkout screens
+  // Sync browser back/forward buttons with view state
+  useEffect(() => {
+    const onPopState = () => {
+      setView(pathToView(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // SEO robots directive, title, meta description, OG tags & canonical URL
   useEffect(() => {
     const isPrivate = ['student', 'instructor', 'admin', 'learn', 'cbt', 'result', 'checkout'].includes(view.type);
     let metaRobots = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
@@ -123,7 +199,63 @@ export default function App() {
       document.head.appendChild(metaRobots);
     }
     metaRobots.content = isPrivate ? 'noindex, nofollow' : 'index, follow';
-  }, [view.type]);
+
+    const brand = effectiveTheme.brand_name || 'TaiyariDesk';
+    const titleMap: Record<AppView['type'], string> = {
+      home: `${brand} — Learn • Prepare • Succeed`,
+      courses: `Courses | ${brand}`,
+      'course-detail': `Course Preview & Syllabus | ${brand}`,
+      'test-series': `Test Series & Mock Exams | ${brand}`,
+      'test-series-detail': `Test Series Details | ${brand}`,
+      exams: `Competitive Examinations | ${brand}`,
+      'exam-detail': `Exam Syllabus & Prep | ${brand}`,
+      'subject-detail': `Subject Syllabus & Courses | ${brand}`,
+      store: `Store & Combo Bundles | ${brand}`,
+      contact: `Contact | ${brand}`,
+      'verify-certificate': `Verify Certificate | ${brand}`,
+      page: `${brand}`,
+      auth: `Sign In | ${brand}`,
+      student: `Student Dashboard | ${brand}`,
+      instructor: `Instructor Portal | ${brand}`,
+      admin: `Admin Console | ${brand}`,
+      learn: `Lesson Player | ${brand}`,
+      cbt: `CBT Exam | ${brand}`,
+      result: `Exam Result | ${brand}`,
+      checkout: `Cart & Checkout | ${brand}`,
+    };
+    const nextTitle = titleMap[view.type] || brand;
+    document.title = nextTitle;
+
+    const desc =
+      locale === 'hi'
+        ? `${brand} — SSC, रेलवे, शिक्षण और राज्य परीक्षाओं के लिए द्विभाषी ऑनलाइन कोर्स, टेस्ट सीरीज़ और CBT मॉक टेस्ट।`
+        : `${brand} — Bilingual online courses, test series, CBT mock exams, and syllabus prep for SSC, Railway, Teaching, and Jharkhand exams.`;
+
+    const setMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
+    setMeta('name', 'description', desc);
+    setMeta('property', 'og:title', nextTitle);
+    setMeta('property', 'og:description', desc);
+
+    const path = viewToPath(view);
+    if (path && !isPrivate) {
+      let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonical) {
+        canonical = document.createElement('link');
+        canonical.rel = 'canonical';
+        document.head.appendChild(canonical);
+      }
+      canonical.href = `${window.location.origin}${path.split('?')[0]}`;
+    }
+  }, [view, locale, effectiveTheme.brand_name]);
 
   const handleNavigate = (nextView: AppView) => {
     if (nextView.type === 'admin') {
@@ -151,6 +283,10 @@ export default function App() {
       return;
     }
     setView(nextView);
+    const nextPath = viewToPath(nextView);
+    if (nextPath && `${window.location.pathname}${window.location.search}` !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -313,12 +449,25 @@ export default function App() {
           <ExamDetailView slug={view.slug} locale={locale} onNavigate={handleNavigate} />
         )}
 
+        {view.type === 'subject-detail' && (
+          <SubjectDetailView slug={view.slug} locale={locale} onNavigate={handleNavigate} />
+        )}
+
         {view.type === 'test-series' && (
           <TestSeriesCatalog
             categories={bootstrap.categories}
             locale={locale}
             user={user}
             initialCategory={view.categorySlug}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {view.type === 'test-series-detail' && (
+          <TestSeriesDetailView
+            slug={view.slug}
+            locale={locale}
+            user={user}
             onNavigate={handleNavigate}
           />
         )}

@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 
-export type ProductType = 'course' | 'test_series' | 'mock_test' | 'pdf_material' | 'material_bundle' | 'subscription_plan';
+export type ProductType =
+  | 'course'
+  | 'course_bundle'
+  | 'test_series'
+  | 'mock_test'
+  | 'pdf_material'
+  | 'material_bundle'
+  | 'subscription_plan';
 
 export type OrderStatus =
   | 'pending'
