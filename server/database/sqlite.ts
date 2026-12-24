@@ -45,7 +45,7 @@ export function createSqliteDatabase(connection: DatabaseSync): AsyncDatabase {
     ): Promise<T[]> {
       assertOpen();
       const statement = connection.prepare(sql);
-      return statement.all(...toSqliteParameters(parameters)) as T[];
+      return statement.all(...toSqliteParameters(parameters)).map((row) => ({ ...row })) as T[];
     },
     async execute(sql: string, parameters: readonly SqlParameter[] = []): Promise<MutationResult> {
       assertOpen();
