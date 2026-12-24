@@ -19,21 +19,21 @@ class FakeDatabase implements AsyncDatabase {
   readonly migrations = new Set<string>();
   async query<T extends Record<string, unknown>>(sql: string, parameters: readonly SqlParameter[] = []): Promise<T[]> {
     if (sql.includes('FROM schema_migrations')) {
-      return (this.migrations.has(String(parameters[0])) ? [{ migration_id: String(parameters[0]) }] : []) as T[];
+      return (this.migrations.has(String(parameters[0])) ? [{ migration_id: String(parameters[0]) }] : []) as unknown as T[];
     }
     if (sql.includes('FROM information_schema.statistics')) {
       const key = `${String(parameters[0])}.${String(parameters[1])}`;
-      return [{ total: this.indexes.has(key) ? 1 : 0 }] as T[];
+      return [{ total: this.indexes.has(key) ? 1 : 0 }] as unknown as T[];
     }
-    if (sql.includes('FROM information_schema.columns')) return [] as T[];
+    if (sql.includes('FROM information_schema.columns')) return [] as unknown as T[];
     if (sql.includes('FROM information_schema.tables')) {
-      return [...this.tables].map(table_name => ({ table_name })) as T[];
+      return [...this.tables].map(table_name => ({ table_name })) as unknown as T[];
     }
     if (sql.includes('SELECT DISTINCT table_name, index_name')) {
       return [...this.indexes].map(key => {
         const [table_name, index_name] = key.split('.');
         return { table_name, index_name };
-      }) as T[];
+      }) as unknown as T[];
     }
     throw new Error(`Unexpected fake query: ${sql}`);
   }
@@ -104,7 +104,7 @@ test('all foreign-key dependencies are created before dependent tables', () => {
   const order = new Map(EXPECTED_MYSQL_TABLES.map((name, index) => [name, index]));
   MYSQL_SCHEMA_STATEMENTS.forEach((sql, index) => {
     for (const match of sql.matchAll(/REFERENCES `?(\w+)`?\s*\(/g)) {
-      assert.ok(order.get(match[1])! < index, `${match[1]} must exist before table ${EXPECTED_MYSQL_TABLES[index]}`);
+      assert.ok(order.get(match[1] as (typeof EXPECTED_MYSQL_TABLES)[number])! < index, `${match[1]} must exist before table ${EXPECTED_MYSQL_TABLES[index]}`);
     }
   });
 });
