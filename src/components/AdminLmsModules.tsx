@@ -24,6 +24,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
 import type { CourseAnnouncementItem, CourseReviewItem, CurriculumSubject, Locale } from '../types';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
+import { MediaUploadField } from './MediaUploadField';
 
 interface AdminLmsPayload {
   categories: Array<{ id: number; slug: string; name_en: string; name_hi: string }>;
@@ -717,30 +718,27 @@ export function AdminLmsModules({ onFlash }: AdminLmsModulesProps) {
               placeholder="Short description..."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
-            <input
-              type="url"
-              aria-label="Course Thumbnail Image URL"
+            <MediaUploadField
+              kind="image"
+              label="Course Cover Thumbnail"
               value={courseThumbUrl}
-              onChange={(e) => setCourseThumbUrl(e.target.value)}
-              placeholder="Course Cover Image URL (optional)"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              onChange={setCourseThumbUrl}
+              placeholder="/uploads/images/... or https://..."
             />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={courseCode}
-                onChange={(e) => setCourseCode(e.target.value)}
-                placeholder="Course Code (e.g. TD-SSC-101)"
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-              <input
-                type="url"
-                value={courseBannerUrl}
-                onChange={(e) => setCourseBannerUrl(e.target.value)}
-                placeholder="Banner URL (optional)"
-                className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-              />
-            </div>
+            <input
+              type="text"
+              value={courseCode}
+              onChange={(e) => setCourseCode(e.target.value)}
+              placeholder="Course Code (e.g. TD-SSC-101)"
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+            />
+            <MediaUploadField
+              kind="image"
+              label="Course Banner Image (Optional)"
+              value={courseBannerUrl}
+              onChange={setCourseBannerUrl}
+              placeholder="/uploads/images/... or https://..."
+            />
             <div className="grid grid-cols-3 gap-2">
               <select
                 value={courseType}

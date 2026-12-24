@@ -5,6 +5,7 @@ import { hashPassword } from './security.ts';
 import { initializePhase2Schema, seedPhase2Database } from './phase2Db.ts';
 import { initializePhase3Schema, seedPhase3Database } from './phase3Db.ts';
 import { initializePhase4Schema, seedPhase4Database } from './phase4Db.ts';
+import { initializePhase5Schema, seedPhase5Database } from './phase5Db.ts';
 
 let dbInstance: DatabaseSync | null = null;
 
@@ -97,6 +98,8 @@ export function getDb(): DatabaseSync {
   seedPhase3Database(db);
   initializePhase4Schema(db);
   seedPhase4Database(db);
+  initializePhase5Schema(db);
+  seedPhase5Database(db);
   dbInstance = db;
   return db;
 }

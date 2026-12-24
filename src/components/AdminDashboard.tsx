@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -34,10 +35,12 @@ import type {
   TestimonialItem,
   TopicItem,
 } from '../types';
+import { AdminDailyPrepAndAi } from './AdminDailyPrepAndAi';
 import { AdminFinanceModules } from './AdminFinanceModules';
 import { AdminLmsModules } from './AdminLmsModules';
 import { AdminPhase2Modules, type AdminPhase2Tab } from './AdminPhase2Modules';
 import { AdminSettingsPanel } from './AdminSettingsPanel';
+import { MediaUploadField } from './MediaUploadField';
 
 interface AdminDashboardProps {
   user: AuthUser;
@@ -50,6 +53,7 @@ interface AdminDashboardProps {
 
 type AdminTab =
   | 'overview'
+  | 'daily-prep'
   | 'finance'
   | 'lms'
   | 'questions'
@@ -568,6 +572,7 @@ export function AdminDashboard({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; visible: boolean }> = [
     { id: 'overview', label: locale === 'hi' ? 'डैशबोर्ड अवलोकन' : 'Overview', icon: LayoutDashboard, visible: can('dashboard.view') },
+    { id: 'daily-prep', label: locale === 'hi' ? 'करेंट अफेयर्स व AI' : 'Current Affairs & AI', icon: Sparkles, visible: can('cms.manage') || can('questions.manage') || can('dashboard.view') },
     { id: 'finance', label: locale === 'hi' ? 'भुगतान व राजस्व (फेज 4)' : 'Payments & Revenue', icon: CreditCard, visible: can('payments.manage') || can('dashboard.view') },
     { id: 'lms', label: locale === 'hi' ? 'एलएमएस एवं कोर्स (फेज 3)' : 'LMS & Courses', icon: GraduationCap, visible: can('courses.manage') || can('dashboard.view') },
     { id: 'questions', label: locale === 'hi' ? 'प्रश्न बैंक' : 'Question Bank', icon: Database, visible: can('questions.manage') || can('dashboard.view') },
@@ -1146,18 +1151,19 @@ export function AdminDashboard({
                         onChange={(e) => setExamDate(e.target.value)}
                         className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
-                      <input
-                        type="url"
-                        aria-label="Exam Cover Image URL"
-                        placeholder="Cover Image URL (optional)"
-                        value={examThumbUrl}
-                        onChange={(e) => setExamThumbUrl(e.target.value)}
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg sm:col-span-2 lg:col-span-5"
-                      />
+                      <div className="sm:col-span-2 lg:col-span-5">
+                        <MediaUploadField
+                          kind="image"
+                          label="Exam Cover Image (Upload PNG/JPG/WebP or paste URL)"
+                          value={examThumbUrl}
+                          onChange={setExamThumbUrl}
+                          placeholder="/uploads/images/... or https://..."
+                        />
+                      </div>
                       <button
                         type="submit"
                         style={{ backgroundColor: 'var(--brand-primary)' }}
-                        className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer"
+                        className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer self-end"
                       >
                         Add Exam
                       </button>
@@ -1248,22 +1254,22 @@ export function AdminDashboard({
                         onChange={(e) => setSubjIconName(e.target.value)}
                         className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
-                      <div className="flex gap-2">
-                        <input
-                          aria-label="Subject Image URL"
-                          placeholder="Image URL"
+                      <div className="sm:col-span-2 lg:col-span-5">
+                        <MediaUploadField
+                          kind="image"
+                          label="Subject Image (Upload PNG/JPG/WebP or paste URL)"
                           value={subjImageUrl}
-                          onChange={(e) => setSubjImageUrl(e.target.value)}
-                          className="min-w-0 flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                          onChange={setSubjImageUrl}
+                          placeholder="/uploads/images/... or https://..."
                         />
-                        <button
-                          type="submit"
-                          style={{ backgroundColor: 'var(--brand-primary)' }}
-                          className="px-4 py-2 text-sm font-semibold text-white rounded-lg shrink-0 cursor-pointer"
-                        >
-                          Add
-                        </button>
                       </div>
+                      <button
+                        type="submit"
+                        style={{ backgroundColor: 'var(--brand-primary)' }}
+                        className="px-4 py-2 text-sm font-semibold text-white rounded-lg shrink-0 cursor-pointer self-end"
+                      >
+                        Add Subject
+                      </button>
                     </form>
                   )}
 
@@ -1576,12 +1582,12 @@ export function AdminDashboard({
                         onChange={(e) => setStoryLocation(e.target.value)}
                         className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
-                      <input
-                        aria-label="Student portrait photo URL"
-                        placeholder="Student Photo URL (/src/assets/... or https://)"
+                      <MediaUploadField
+                        kind="image"
+                        label="Student Photo"
                         value={storyPhotoUrl}
-                        onChange={(e) => setStoryPhotoUrl(e.target.value)}
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        onChange={setStoryPhotoUrl}
+                        placeholder="/uploads/images/... or https://..."
                       />
                       <select
                         aria-label="Linked specific course"
@@ -1594,7 +1600,7 @@ export function AdminDashboard({
                             setStoryCourseImgUrl(matched.thumbnail_url);
                           }
                         }}
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white self-end"
                       >
                         <option value="">-- Optional Linked Course --</option>
                         {testimonialCourses.map((c) => (
@@ -1603,12 +1609,12 @@ export function AdminDashboard({
                           </option>
                         ))}
                       </select>
-                      <input
-                        aria-label="Course cover image URL override"
-                        placeholder="Course Image URL (optional override)"
+                      <MediaUploadField
+                        kind="image"
+                        label="Course Image Override"
                         value={storyCourseImgUrl}
-                        onChange={(e) => setStoryCourseImgUrl(e.target.value)}
-                        className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        onChange={setStoryCourseImgUrl}
+                        placeholder="/uploads/images/... or https://..."
                       />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1754,6 +1760,9 @@ export function AdminDashboard({
 
           {/* PHASE 3 LMS MODULES */}
           {tab === 'lms' && <AdminLmsModules locale={locale} onFlash={flash} />}
+
+          {/* PHASE 5 CURRENT AFFAIRS & ADMIN AI DRAFTING */}
+          {tab === 'daily-prep' && <AdminDailyPrepAndAi />}
 
           {/* PHASE 4 PAYMENT, SUBSCRIPTION & REVENUE MODULES */}
           {tab === 'finance' && <AdminFinanceModules locale={locale} />}

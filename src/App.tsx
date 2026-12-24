@@ -5,6 +5,7 @@ import { useGlobalFastForwardNumbers } from './components/AnimatedNumber';
 import { AuthViews } from './components/AuthViews';
 import { CbtExamRunner } from './components/CbtExamRunner';
 import { CertificateVerifyView, CourseCatalog, CourseDetailView } from './components/CourseCatalog';
+import { CurrentAffairsHub } from './components/CurrentAffairsHub';
 import { CmsPageView, ContactView, ExamDetailView, ExamDirectory, SubjectDetailView } from './components/ExamCatalog';
 import { ExamResultView } from './components/ExamResultView';
 import { InstructorDashboard } from './components/InstructorDashboard';
@@ -57,8 +58,10 @@ function viewToPath(v: AppView): string | null {
       return '/contact';
     case 'verify-certificate':
       return v.code ? `/verify-certificate?code=${encodeURIComponent(v.code)}` : '/verify-certificate';
+    case 'current-affairs':
+      return '/current-affairs';
     case 'page':
-      return `/pages/${encodeURIComponent(v.slug)}`;
+      return v.slug === 'current-affairs' ? '/current-affairs' : `/pages/${encodeURIComponent(v.slug)}`;
     default:
       return null;
   }
@@ -93,6 +96,7 @@ function pathToView(pathname: string, search: string): AppView {
   if (clean === '/store') return { type: 'store' };
   if (clean === '/contact') return { type: 'contact' };
   if (clean === '/verify-certificate') return { type: 'verify-certificate', code };
+  if (clean === '/current-affairs' || clean === '/pages/current-affairs') return { type: 'current-affairs' };
   if (clean.startsWith('/pages/')) {
     const slug = decodeURIComponent(clean.slice('/pages/'.length));
     if (slug) return { type: 'page', slug };
@@ -213,6 +217,7 @@ export default function App() {
       store: `Store & Combo Bundles | ${brand}`,
       contact: `Contact | ${brand}`,
       'verify-certificate': `Verify Certificate | ${brand}`,
+      'current-affairs': `Daily Current Affairs & Quiz | ${brand}`,
       page: `${brand}`,
       auth: `Sign In | ${brand}`,
       student: `Student Dashboard | ${brand}`,
@@ -499,9 +504,16 @@ export default function App() {
           />
         )}
 
-        {view.type === 'page' && (
-          <CmsPageView slug={view.slug} locale={locale} onNavigate={handleNavigate} />
+        {view.type === 'current-affairs' && (
+          <CurrentAffairsHub locale={locale} user={user} onNavigate={handleNavigate} />
         )}
+
+        {view.type === 'page' &&
+          (view.slug === 'current-affairs' ? (
+            <CurrentAffairsHub locale={locale} user={user} onNavigate={handleNavigate} />
+          ) : (
+            <CmsPageView slug={view.slug} locale={locale} onNavigate={handleNavigate} />
+          ))}
 
         {view.type === 'contact' && (
           <ContactView settings={bootstrap.settings} locale={locale} onNavigate={handleNavigate} />

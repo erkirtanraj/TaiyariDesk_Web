@@ -8,6 +8,7 @@ import { createApiRouter } from './server/routes.ts';
 import { createPhase2Router } from './server/phase2Routes.ts';
 import { createPhase3Router } from './server/phase3Routes.ts';
 import { createPhase4Router } from './server/phase4Routes.ts';
+import { PUBLIC_UPLOADS_DIR, createPhase5Router, ensurePublicUploadsDir } from './server/phase5Routes.ts';
 
 async function startServer() {
   // Initialize SQLite database & seed Phase 1 + Phase 2 + Phase 3 + Phase 4 data
@@ -25,16 +26,19 @@ async function startServer() {
 
   app.use(
     express.json({
-      limit: '8mb',
+      limit: '18mb',
       verify: (req, _res, buf) => {
         (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
       },
     })
   );
+  ensurePublicUploadsDir();
+  app.use('/uploads/images', express.static(PUBLIC_UPLOADS_DIR, { dotfiles: 'deny', index: false }));
   app.use('/api', createApiRouter());
   app.use('/api', createPhase2Router());
   app.use('/api', createPhase3Router());
   app.use('/api', createPhase4Router());
+  app.use('/api', createPhase5Router());
 
   app.get('/robots.txt', (_req, res) => {
     const base = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');

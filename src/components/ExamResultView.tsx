@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   CheckCircle2,
   Clock,
   Globe,
@@ -36,6 +37,8 @@ export function ExamResultView({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [solutionFilter, setSolutionFilter] = useState<'all' | 'correct' | 'incorrect' | 'unattempted'>('all');
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<number>>(new Set());
+  const [togglingBookmarkId, setTogglingBookmarkId] = useState<number | null>(null);
 
   const barCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const doughnutCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -46,12 +49,39 @@ export function ExamResultView({
     try {
       const res = await apiRequest<ExamResultPayload>(`/api/cbt/attempts/${attemptId}/result`);
       setData(res);
+      apiRequest<{ bookmarks?: Array<{ question_id: number }> }>('/api/student/error-notebook?resolved=all')
+        .then((nb) => {
+          setBookmarkedIds(new Set((nb.bookmarks || []).map((b) => Number(b.question_id))));
+        })
+        .catch(() => {
+          // Non-fatal if notebook endpoint unavailable
+        });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load examination result.');
     } finally {
       setLoading(false);
     }
   }, [attemptId]);
+
+  const handleToggleQuestionBookmark = async (questionId: number) => {
+    setTogglingBookmarkId(questionId);
+    const isSaved = bookmarkedIds.has(questionId);
+    try {
+      await apiRequest(`/api/student/questions/${questionId}/bookmark`, {
+        method: isSaved ? 'DELETE' : 'POST',
+      });
+      setBookmarkedIds((prev) => {
+        const next = new Set(prev);
+        if (isSaved) next.delete(questionId);
+        else next.add(questionId);
+        return next;
+      });
+    } catch {
+      // Ignore transient error silently
+    } finally {
+      setTogglingBookmarkId(null);
+    }
+  };
 
   useEffect(() => {
     loadResult();
@@ -499,9 +529,33 @@ export function ExamResultView({
                       Q{idx + 1} · {pickLocale(locale, sol.subject_name_en, sol.subject_name_hi)}
                     </span>
                   </div>
-                  <div className="font-mono-num text-slate-700">
-                    Your Answer: <strong>{sol.selected_answer ?? '—'}</strong> · Correct:{' '}
-                    <strong className="text-emerald-700">{sol.correct_answer}</strong>
+                  <div className="flex items-center gap-3 font-mono-num text-slate-700">
+                    <span>
+                      Your Answer: <strong>{sol.selected_answer ?? '—'}</strong> · Correct:{' '}
+                      <strong className="text-emerald-700">{sol.correct_answer}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={togglingBookmarkId === sol.id}
+                      onClick={() => handleToggleQuestionBookmark(sol.id)}
+                      aria-label={bookmarkedIds.has(sol.id) ? 'Remove question bookmark' : 'Bookmark question'}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-sans text-xs font-semibold transition-colors cursor-pointer ${
+                        bookmarkedIds.has(sol.id)
+                          ? 'bg-amber-50 border-amber-300 text-amber-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-amber-300 hover:text-amber-700'
+                      }`}
+                    >
+                      <Bookmark className={`w-3.5 h-3.5 ${bookmarkedIds.has(sol.id) ? 'fill-current' : ''}`} />
+                      <span>
+                        {bookmarkedIds.has(sol.id)
+                          ? locale === 'hi'
+                            ? 'सहेजा गया'
+                            : 'Saved'
+                          : locale === 'hi'
+                          ? 'बुकमार्क'
+                          : 'Save'}
+                      </span>
+                    </button>
                   </div>
                 </div>
 

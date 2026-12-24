@@ -134,7 +134,7 @@ export const DEFAULT_NAV_ITEMS: NavBarItemConfig[] = [
     label_en: 'Current Affairs',
     label_hi: 'करेंट अफेयर्स',
     icon: 'newspaper',
-    visible: false,
+    visible: true,
   },
   {
     id: 'verify-certificate',

@@ -12,19 +12,16 @@ import {
   Clock,
   CreditCard,
   Download,
-  ExternalLink,
-  FileText,
+  Flame,
   GraduationCap,
-  HelpCircle,
-  History,
   LayoutDashboard,
   LogOut,
+  Newspaper,
+  NotebookPen,
   Play,
-  Shield,
   Target,
   Trash2,
   User,
-  Video,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
@@ -39,6 +36,9 @@ import type {
   StudentLmsHubPayload,
 } from '../types';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
+import { CurrentAffairsHub } from './CurrentAffairsHub';
+import { ErrorNotebookPanel } from './ErrorNotebookPanel';
+import { LiveCalendarPanel } from './LiveCalendarPanel';
 import type { AppView } from './Navbar';
 import { StudentFinanceModules } from './StudentFinanceModules';
 
@@ -90,19 +90,74 @@ interface StudentDashboardPayload {
   }>;
 }
 
+interface RetentionHubPayload {
+  streak: {
+    currentStreak: number;
+    longestStreak: number;
+    activeToday: boolean;
+    totalActiveDays: number;
+  };
+  goal: {
+    daily_minutes_goal: number;
+    daily_questions_goal: number;
+  };
+  today: {
+    minutes_studied: number;
+    questions_practiced: number;
+    quizzes_completed: number;
+    lessons_completed: number;
+  };
+  last14Days: Array<{ date: string; minutes: number; questions: number; active: boolean }>;
+  weakTopicPlan: Array<{
+    subject_name_en: string;
+    subject_name_hi: string;
+    accuracy: number;
+    priority: string;
+    recommended_minutes: number;
+    recommended_questions: number;
+    action_en: string;
+    action_hi: string;
+  }>;
+  errorNotebookCount: number;
+  bookmarkedQuestionsCount: number;
+  upcomingLiveClasses: Array<{
+    id: number;
+    course_id: number;
+    title_en: string;
+    title_hi: string;
+    instructor_name: string;
+    scheduled_date: string;
+    start_time: string;
+    end_time: string;
+    meeting_url: string;
+    course_title_en: string;
+    has_reminder: number;
+  }>;
+  todayCurrentAffairs: Array<{
+    id: number;
+    slug: string;
+    publish_date: string;
+    category: string;
+    title_en: string;
+    title_hi: string;
+    summary_en: string;
+    summary_hi: string;
+    importance: string;
+    exam_tags: string;
+  }>;
+}
+
 type StudentTab =
   | 'overview'
+  | 'current-affairs'
   | 'courses'
-  | 'live-assignments'
-  | 'materials-certs'
   | 'tests'
-  | 'history'
-  | 'analytics'
   | 'billing'
-  | 'profile'
-  | 'notifications'
-  | 'tickets'
-  | 'security';
+  | 'account';
+
+type CoursesSubTab = 'list' | 'live' | 'materials';
+type TestsSubTab = 'series' | 'notebook' | 'history' | 'analytics';
+type AccountSubTab = 'profile' | 'notifications' | 'tickets' | 'security';
 
 export function StudentDashboard({
   user,
@@ -114,14 +169,21 @@ export function StudentDashboard({
   onNavigate,
 }: StudentDashboardProps) {
   const [tab, setTab] = useState<StudentTab>('overview');
+  const [coursesSubTab, setCoursesSubTab] = useState<CoursesSubTab>('list');
+  const [testsSubTab, setTestsSubTab] = useState<TestsSubTab>('series');
+  const [accountSubTab, setAccountSubTab] = useState<AccountSubTab>('profile');
   const [data, setData] = useState<StudentDashboardPayload | null>(null);
   const [hub, setHub] = useState<StudentExamsHubPayload | null>(null);
   const [lmsHub, setLmsHub] = useState<StudentLmsHubPayload | null>(null);
+  const [retention, setRetention] = useState<RetentionHubPayload | null>(null);
   const [freeMocks, setFreeMocks] = useState<PublicTestSummary[]>([]);
   const [startingTestId, setStartingTestId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [verifyToken, setVerifyToken] = useState(pendingVerificationToken || '');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalMinutesInput, setGoalMinutesInput] = useState('60');
+  const [goalQuestionsInput, setGoalQuestionsInput] = useState('25');
 
   const trendCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const subjectCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -148,15 +210,21 @@ export function StudentDashboard({
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, hubRes, pubTs, lmsRes] = await Promise.all([
+      const [res, hubRes, pubTs, lmsRes, retRes] = await Promise.all([
         apiRequest<StudentDashboardPayload>('/api/student/dashboard'),
         apiRequest<StudentExamsHubPayload>('/api/student/exams-hub'),
         apiRequest<{ freeTests: PublicTestSummary[] }>('/api/public/test-series'),
         apiRequest<StudentLmsHubPayload>('/api/student/lms-hub'),
+        apiRequest<RetentionHubPayload>('/api/student/retention-hub').catch(() => null),
       ]);
       setData(res);
       setHub(hubRes);
       setLmsHub(lmsRes);
+      setRetention(retRes);
+      if (retRes?.goal) {
+        setGoalMinutesInput(String(retRes.goal.daily_minutes_goal));
+        setGoalQuestionsInput(String(retRes.goal.daily_questions_goal));
+      }
       setFreeMocks(pubTs.freeTests || []);
       setName(res.user.name);
       setPhone(res.user.phone || '');
@@ -177,7 +245,7 @@ export function StudentDashboard({
 
   // Chart.js Performance Analytics lifecycle
   useEffect(() => {
-    if (tab !== 'analytics' || !hub || hub.analytics.totalAttempts === 0) return;
+    if (tab !== 'tests' || testsSubTab !== 'analytics' || !hub || hub.analytics.totalAttempts === 0) return;
 
     let trendChart: Chart | null = null;
     let subjectChart: Chart | null = null;
@@ -266,7 +334,7 @@ export function StudentDashboard({
       subjectChart?.destroy();
       distChart?.destroy();
     };
-  }, [tab, hub, locale]);
+  }, [tab, testsSubTab, hub, locale]);
 
   const handleStartMockTest = async (testId: number) => {
     setFeedback(null);
@@ -399,19 +467,32 @@ export function StudentDashboard({
     }
   };
 
+  const handleSaveStudyGoal = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      await apiRequest('/api/student/study-goal', {
+        method: 'PUT',
+        body: {
+          daily_minutes_goal: Number(goalMinutesInput) || 60,
+          daily_questions_goal: Number(goalQuestionsInput) || 25,
+        },
+      });
+      setEditingGoal(false);
+      setFeedback({ type: 'ok', text: locale === 'hi' ? 'दैनिक लक्ष्य अपडेट किया गया।' : 'Daily study goal updated.' });
+      await loadDashboard();
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Could not save study goal.' });
+    }
+  };
+
   const navLinks: Array<{ id: StudentTab; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'overview', label: locale === 'hi' ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
-    { id: 'courses', label: locale === 'hi' ? 'मेरे कोर्स व प्रगति' : 'My Courses & Progress', icon: GraduationCap },
-    { id: 'live-assignments', label: locale === 'hi' ? 'लाइव क्लास व असाइनमेंट' : 'Live Classes & Assignments', icon: Video },
-    { id: 'materials-certs', label: locale === 'hi' ? 'PDF नोट्स व प्रमाणपत्र' : 'Materials & Certificates', icon: Award },
-    { id: 'tests', label: locale === 'hi' ? 'मॉक टेस्ट व सीरीज़' : 'Mock Tests & Series', icon: BookOpen },
-    { id: 'history', label: locale === 'hi' ? 'प्रयास इतिहास व हल' : 'Attempt History', icon: History },
-    { id: 'analytics', label: locale === 'hi' ? 'प्रदर्शन विश्लेषण' : 'Performance Analytics', icon: BarChart3 },
-    { id: 'billing', label: locale === 'hi' ? 'ऑर्डर, प्लान व रेफरल' : 'Orders, Plans & Referrals', icon: CreditCard },
-    { id: 'profile', label: locale === 'hi' ? 'प्रोफ़ाइल और लक्ष्य' : 'Profile & Exam Goal', icon: User },
-    { id: 'notifications', label: locale === 'hi' ? 'सूचनाएं' : 'Notifications', icon: Bell },
-    { id: 'tickets', label: locale === 'hi' ? 'सहायता टिकट' : 'Support Tickets', icon: HelpCircle },
-    { id: 'security', label: locale === 'hi' ? 'खाता सुरक्षा' : 'Account Security', icon: Shield },
+    { id: 'overview', label: locale === 'hi' ? 'आज का अध्ययन' : 'Today & Overview', icon: LayoutDashboard },
+    { id: 'current-affairs', label: locale === 'hi' ? 'करेंट अफेयर्स' : 'Current Affairs', icon: Newspaper },
+    { id: 'courses', label: locale === 'hi' ? 'मेरे कोर्स' : 'My Courses', icon: GraduationCap },
+    { id: 'tests', label: locale === 'hi' ? 'टेस्ट व नोटबुक' : 'Tests & Notebook', icon: BookOpen },
+    { id: 'billing', label: locale === 'hi' ? 'ऑर्डर व प्लान' : 'Orders & Plans', icon: CreditCard },
+    { id: 'account', label: locale === 'hi' ? 'खाता व सूचनाएं' : 'Account & Alerts', icon: User },
   ];
 
   const unreadCount = data?.notifications.filter((n) => !n.is_read).length ?? 0;
@@ -469,7 +550,7 @@ export function StudentDashboard({
                     <Icon className="w-4 h-4 shrink-0" />
                     <span>{item.label}</span>
                   </span>
-                  {item.id === 'notifications' && unreadCount > 0 && (
+                  {item.id === 'account' && unreadCount > 0 && (
                     <span className="font-mono-num text-xs font-semibold text-blue-700">{unreadCount}</span>
                   )}
                 </button>
@@ -551,9 +632,24 @@ export function StudentDashboard({
             <>
               {/* Real SQL Student KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="rgb-kpi-red rounded-xl p-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-600 no-justify">
+                      {locale === 'hi' ? 'अध्ययन स्ट्रीक' : 'Study Streak'}
+                    </p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
+                      {retention?.streak.currentStreak ?? 0}d
+                    </p>
+                  </div>
+                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
+                    <Flame className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                </div>
                 <div className="rgb-kpi-blue rounded-xl p-5 flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-medium text-slate-600 no-justify">Completed Tests</p>
+                    <p className="text-xs font-medium text-slate-600 no-justify">
+                      {locale === 'hi' ? 'पूर्ण मॉक टेस्ट' : 'Completed Tests'}
+                    </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
                       {hub?.analytics.totalAttempts ?? 0}
                     </p>
@@ -564,7 +660,9 @@ export function StudentDashboard({
                 </div>
                 <div className="rgb-kpi-green rounded-xl p-5 flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-medium text-slate-600 no-justify">Overall Accuracy</p>
+                    <p className="text-xs font-medium text-slate-600 no-justify">
+                      {locale === 'hi' ? 'कुल सटीकता' : 'Overall Accuracy'}
+                    </p>
                     <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
                       {hub?.analytics.overallAccuracy ?? 0}%
                     </p>
@@ -573,25 +671,284 @@ export function StudentDashboard({
                     <Target className="w-4 h-4" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="rgb-kpi-red rounded-xl p-5 flex items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTestsSubTab('notebook');
+                    setTab('tests');
+                  }}
+                  className="rgb-kpi-blue rounded-xl p-5 flex items-start justify-between gap-3 text-left cursor-pointer hover:opacity-95 transition-opacity"
+                >
                   <div>
-                    <p className="text-xs font-medium text-slate-600 no-justify">Unread Alerts</p>
-                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">{unreadCount}</p>
+                    <p className="text-xs font-medium text-slate-600 no-justify">
+                      {locale === 'hi' ? 'त्रुटि नोटबुक' : 'Error Notebook'}
+                    </p>
+                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">
+                      {retention?.errorNotebookCount ?? 0}
+                    </p>
                   </div>
                   <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
-                    <Bell className="w-4 h-4" aria-hidden="true" />
+                    <NotebookPen className="w-4 h-4" aria-hidden="true" />
                   </div>
-                </div>
-                <div className="rgb-kpi-blue rounded-xl p-5 flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-medium text-slate-600 no-justify">Support Tickets</p>
-                    <p className="rgb-kpi-value font-mono-num text-2xl font-bold mt-1.5">{data.tickets.length}</p>
-                  </div>
-                  <div className="rgb-kpi-icon w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
-                    <HelpCircle className="w-4 h-4" aria-hidden="true" />
-                  </div>
-                </div>
+                </button>
               </div>
+
+              {/* Daily Goal Progress, 14-Day Streak Strip & Weak-Topic Revision Planner */}
+              {retention && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                          <Flame className="w-4 h-4 text-orange-600" />
+                          {locale === 'hi' ? 'दैनिक लक्ष्य और 14-दिन की निरंतरता' : 'Daily Goal & 14-Day Activity'}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5 font-mono-num">
+                          {locale === 'hi' ? 'सर्वश्रेष्ठ स्ट्रीक:' : 'Best streak:'} {retention.streak.longestStreak}d ·{' '}
+                          {retention.streak.totalActiveDays} {locale === 'hi' ? 'सक्रिय दिन' : 'active days'} ·{' '}
+                          {retention.bookmarkedQuestionsCount} {locale === 'hi' ? 'सहेजे गए प्रश्न' : 'saved Qs'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingGoal((v) => !v)}
+                        className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        {editingGoal ? (locale === 'hi' ? 'रद्द करें' : 'Cancel') : locale === 'hi' ? 'लक्ष्य बदलें' : 'Edit Goal'}
+                      </button>
+                    </div>
+
+                    {editingGoal && (
+                      <form onSubmit={handleSaveStudyGoal} className="flex flex-wrap items-end gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            {locale === 'hi' ? 'मिनट/दिन' : 'Minutes / day'}
+                          </label>
+                          <input
+                            type="number"
+                            min={10}
+                            max={480}
+                            value={goalMinutesInput}
+                            onChange={(e) => setGoalMinutesInput(e.target.value)}
+                            className="w-24 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            {locale === 'hi' ? 'प्रश्न/दिन' : 'Questions / day'}
+                          </label>
+                          <input
+                            type="number"
+                            min={5}
+                            max={300}
+                            value={goalQuestionsInput}
+                            onChange={(e) => setGoalQuestionsInput(e.target.value)}
+                            className="w-24 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono-num"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'सहेजें' : 'Save'}
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-xs font-mono-num">
+                          <span className="font-medium text-slate-700">
+                            {locale === 'hi' ? 'अध्ययन समय' : 'Study Minutes'}
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {retention.today.minutes_studied} / {retention.goal.daily_minutes_goal}m
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full bg-blue-600 transition-all"
+                            style={{
+                              width: `${Math.min(100, Math.round((retention.today.minutes_studied / Math.max(1, retention.goal.daily_minutes_goal)) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-xs font-mono-num">
+                          <span className="font-medium text-slate-700">
+                            {locale === 'hi' ? 'अभ्यास प्रश्न' : 'Questions Practiced'}
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {retention.today.questions_practiced} / {retention.goal.daily_questions_goal}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-600 transition-all"
+                            style={{
+                              width: `${Math.min(100, Math.round((retention.today.questions_practiced / Math.max(1, retention.goal.daily_questions_goal)) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <div className="grid grid-cols-14 gap-1.5" aria-label="14-day study activity">
+                        {retention.last14Days.map((day) => (
+                          <div
+                            key={day.date}
+                            title={`${day.date}: ${day.minutes}m, ${day.questions} Qs`}
+                            className={`h-6 rounded-sm border ${
+                              day.active
+                                ? day.minutes >= retention.goal.daily_minutes_goal
+                                  ? 'bg-emerald-600 border-emerald-700'
+                                  : 'bg-emerald-300 border-emerald-400'
+                                : 'bg-slate-100 border-slate-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex justify-between text-[10px] text-slate-400 font-mono-num mt-1">
+                        <span>{retention.last14Days[0]?.date.slice(5)}</span>
+                        <span>{locale === 'hi' ? 'आज' : 'Today'}</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-base font-bold text-slate-900">
+                        {locale === 'hi' ? 'कमज़ोर विषय योजना' : 'Weak-Topic Revision Plan'}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTestsSubTab('notebook');
+                          setTab('tests');
+                        }}
+                        className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        {locale === 'hi' ? 'नोटबुक →' : 'Notebook →'}
+                      </button>
+                    </div>
+                    {retention.weakTopicPlan.length === 0 ? (
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        {locale === 'hi'
+                          ? 'अपना व्यक्तिगत रिवीज़न प्लान बनाने के लिए एक मॉक टेस्ट पूरा करें।'
+                          : 'Complete one CBT mock test to generate your daily weak-topic revision plan automatically.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {retention.weakTopicPlan.slice(0, 3).map((item) => (
+                          <div key={item.subject_name_en} className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-bold text-slate-900">
+                                {pickLocale(locale, item.subject_name_en, item.subject_name_hi)}
+                              </span>
+                              <span
+                                className={`font-mono-num font-bold ${
+                                  item.priority === 'critical'
+                                    ? 'text-red-700'
+                                    : item.priority === 'high'
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                                }`}
+                              >
+                                {Math.round(item.accuracy)}% · {item.recommended_minutes}m
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 leading-snug">
+                              {pickLocale(locale, item.action_en, item.action_hi)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {/* Today's Current Affairs Strip + Next Live Class */}
+              {retention && (retention.todayCurrentAffairs.length > 0 || retention.upcomingLiveClasses.length > 0) && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {retention.todayCurrentAffairs.length > 0 && (
+                    <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                          <Newspaper className="w-4 h-4 text-blue-700" />
+                          {locale === 'hi' ? 'आज के करेंट अफेयर्स' : "Today's Current Affairs Briefs"}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setTab('current-affairs')}
+                          className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'सभी पढ़ें व क्विज़ →' : 'Read & Quiz →'}
+                        </button>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {retention.todayCurrentAffairs.map((ca) => (
+                          <button
+                            key={ca.id}
+                            type="button"
+                            onClick={() => setTab('current-affairs')}
+                            className="w-full py-2.5 text-left hover:bg-slate-50/70 transition-colors cursor-pointer space-y-0.5"
+                          >
+                            <p className="text-[11px] font-mono text-slate-500 uppercase">
+                              {ca.category} · {ca.publish_date}
+                            </p>
+                            <p className="text-sm font-semibold text-slate-900 line-clamp-1">
+                              {pickLocale(locale, ca.title_en, ca.title_hi)}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {retention.upcomingLiveClasses.length > 0 && (
+                    <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                          <Calendar className="w-4 h-4 text-emerald-700" />
+                          {locale === 'hi' ? 'आगामी लाइव कक्षाएं' : 'Next Live Classes'}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoursesSubTab('live');
+                            setTab('courses');
+                          }}
+                          className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          {locale === 'hi' ? 'कैलेंडर →' : 'Calendar →'}
+                        </button>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {retention.upcomingLiveClasses.slice(0, 3).map((lc) => (
+                          <div key={lc.id} className="py-2.5 flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 truncate">
+                                {pickLocale(locale, lc.title_en, lc.title_hi)}
+                              </p>
+                              <p className="text-[11px] text-slate-500 font-mono-num">
+                                {lc.scheduled_date} · {lc.start_time}
+                              </p>
+                            </div>
+                            {lc.has_reminder ? (
+                              <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded shrink-0">
+                                {locale === 'hi' ? 'रिमाइंडर ऑन' : 'Reminded'}
+                              </span>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )}
 
               {/* Ongoing In-Progress CBT Attempts (Resume Session) */}
               {hub && hub.ongoingAttempts.length > 0 && (
@@ -671,7 +1028,10 @@ export function StudentDashboard({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setTab('profile')}
+                        onClick={() => {
+                          setAccountSubTab('profile');
+                          setTab('account');
+                        }}
                         style={{ backgroundColor: 'var(--brand-primary)' }}
                         className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer"
                       >
@@ -792,8 +1152,39 @@ export function StudentDashboard({
                 </section>
               </div>
             </>
+          ) : tab === 'current-affairs' ? (
+            <CurrentAffairsHub
+              locale={locale}
+              user={user}
+              embedded
+              onNavigate={onNavigate}
+              onQuizCompleted={() => loadDashboard()}
+            />
           ) : tab === 'courses' ? (
             <div className="space-y-6">
+              <div className="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+                {(
+                  [
+                    ['list', locale === 'hi' ? 'मेरे कोर्स' : 'My Courses'],
+                    ['live', locale === 'hi' ? 'लाइव कैलेंडर व असाइनमेंट' : 'Live Calendar & Assignments'],
+                    ['materials', locale === 'hi' ? 'PDF व प्रमाणपत्र' : 'PDFs & Certificates'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCoursesSubTab(k)}
+                    className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer ${
+                      coursesSubTab === k ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {coursesSubTab === 'list' && (
+              <div className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <p className="text-xs text-slate-500">{locale === 'hi' ? 'सक्रिय कोर्स' : 'Active Courses'}</p>
@@ -1036,62 +1427,11 @@ export function StudentDashboard({
                 </section>
               )}
             </div>
-          ) : tab === 'live-assignments' ? (
+              )}
+
+              {coursesSubTab === 'live' && (
             <div className="space-y-6">
-              <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Calendar className="w-5 h-5 text-blue-700" />
-                  {locale === 'hi' ? 'आगामी लाइव कक्षाएं' : 'Upcoming Live Classes'}
-                </h2>
-                {!lmsHub || lmsHub.upcomingLiveClasses.length === 0 ? (
-                  <p className="text-sm text-slate-500">
-                    Enroll in a course to view scheduled live sessions and recordings.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {lmsHub.upcomingLiveClasses.map((lc) => (
-                      <div
-                        key={lc.id}
-                        className="border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <p className="text-xs font-semibold text-blue-700">
-                            {pickLocale(locale, lc.course_title_en, lc.course_title_hi)}
-                          </p>
-                          <p className="text-sm font-bold text-slate-900">
-                            {pickLocale(locale, lc.title_en, lc.title_hi)}
-                          </p>
-                          <p className="text-xs text-slate-500 font-mono">
-                            {lc.scheduled_date} · {lc.start_time}–{lc.end_time} · {lc.instructor_name}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {lc.meeting_url && (
-                            <a
-                              href={lc.meeting_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                            >
-                              Join Live <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          {lc.recording_url && (
-                            <a
-                              href={lc.recording_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3 py-2 text-xs font-semibold text-slate-700 border border-slate-300 rounded-lg"
-                            >
-                              Recording
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <LiveCalendarPanel locale={locale} />
 
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <h2 className="font-display text-lg font-bold text-slate-900">
@@ -1144,7 +1484,9 @@ export function StudentDashboard({
                 )}
               </section>
             </div>
-          ) : tab === 'materials-certs' ? (
+              )}
+
+              {coursesSubTab === 'materials' && (
             <div className="space-y-6">
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <h2 className="font-display text-lg font-bold text-slate-900">
@@ -1240,7 +1582,38 @@ export function StudentDashboard({
                 )}
               </section>
             </div>
+              )}
+            </div>
           ) : tab === 'tests' ? (
+            <div className="space-y-6">
+              <div className="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+                {(
+                  [
+                    ['series', locale === 'hi' ? 'टेस्ट सीरीज़ व मॉक' : 'Test Series & Mocks'],
+                    ['notebook', locale === 'hi' ? 'त्रुटि नोटबुक व बुकमार्क' : 'Error Notebook & Bookmarks'],
+                    ['history', locale === 'hi' ? 'प्रयास इतिहास' : 'Attempt History'],
+                    ['analytics', locale === 'hi' ? 'प्रदर्शन विश्लेषण' : 'Analytics'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setTestsSubTab(k)}
+                    className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer ${
+                      testsSubTab === k ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {lbl}
+                    {k === 'notebook' && (retention?.errorNotebookCount ?? 0) > 0 && (
+                      <span className="ml-1.5 font-mono-num text-[11px] text-red-700">
+                        {retention!.errorNotebookCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {testsSubTab === 'series' && (
             <div className="space-y-6">
               {hub?.myTestSeries && hub.myTestSeries.length > 0 && (
                 <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -1331,7 +1704,11 @@ export function StudentDashboard({
                 </div>
               </section>
             </div>
-          ) : tab === 'history' ? (
+              )}
+
+              {testsSubTab === 'notebook' && <ErrorNotebookPanel locale={locale} />}
+
+              {testsSubTab === 'history' && (
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
               <h2 className="font-display text-xl font-bold text-slate-900">
                 Completed Test History &amp; Solutions
@@ -1341,7 +1718,7 @@ export function StudentDashboard({
                   <p className="text-sm text-slate-500">You have not completed any mock tests yet.</p>
                   <button
                     type="button"
-                    onClick={() => setTab('tests')}
+                    onClick={() => setTestsSubTab('series')}
                     style={{ backgroundColor: 'var(--brand-primary)' }}
                     className="px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer"
                   >
@@ -1394,7 +1771,9 @@ export function StudentDashboard({
                 </div>
               )}
             </section>
-          ) : tab === 'analytics' ? (
+              )}
+
+              {testsSubTab === 'analytics' && (
             <div className="space-y-6">
               {!hub || hub.analytics.totalAttempts === 0 ? (
                 <section className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
@@ -1407,7 +1786,7 @@ export function StudentDashboard({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setTab('tests')}
+                    onClick={() => setTestsSubTab('series')}
                     style={{ backgroundColor: 'var(--brand-primary)' }}
                     className="px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer"
                   >
@@ -1492,7 +1871,38 @@ export function StudentDashboard({
                 </>
               )}
             </div>
-          ) : tab === 'profile' ? (
+              )}
+            </div>
+          ) : tab === 'billing' ? (
+            <StudentFinanceModules locale={locale} onNavigate={onNavigate} />
+          ) : (
+            <div className="space-y-6">
+              <div className="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+                {(
+                  [
+                    ['profile', locale === 'hi' ? 'प्रोफ़ाइल व लक्ष्य' : 'Profile & Goal'],
+                    ['notifications', locale === 'hi' ? 'सूचनाएं' : 'Notifications'],
+                    ['tickets', locale === 'hi' ? 'सहायता टिकट' : 'Support Tickets'],
+                    ['security', locale === 'hi' ? 'सुरक्षा' : 'Security'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setAccountSubTab(k)}
+                    className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md cursor-pointer ${
+                      accountSubTab === k ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {lbl}
+                    {k === 'notifications' && unreadCount > 0 && (
+                      <span className="ml-1.5 font-mono-num text-[11px] text-blue-700">{unreadCount}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {accountSubTab === 'profile' && (
             <section className="bg-white border border-slate-200 rounded-xl p-6">
               <h2 className="font-display text-xl font-bold text-slate-900 mb-5">Profile & Exam Preferences</h2>
               <form onSubmit={handleSaveProfile} className="space-y-4 max-w-2xl">
@@ -1588,7 +1998,9 @@ export function StudentDashboard({
                 </button>
               </form>
             </section>
-          ) : tab === 'notifications' ? (
+              )}
+
+              {accountSubTab === 'notifications' && (
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
               <h2 className="font-display text-xl font-bold text-slate-900">Notifications</h2>
               {data.notifications.length === 0 ? (
@@ -1624,7 +2036,9 @@ export function StudentDashboard({
                 </div>
               )}
             </section>
-          ) : tab === 'tickets' ? (
+              )}
+
+              {accountSubTab === 'tickets' && (
             <div className="space-y-6">
               <section className="bg-white border border-slate-200 rounded-xl p-6">
                 <h2 className="font-display text-xl font-bold text-slate-900 mb-4">Submit Support Ticket</h2>
@@ -1703,9 +2117,9 @@ export function StudentDashboard({
                 )}
               </section>
             </div>
-          ) : tab === 'billing' ? (
-            <StudentFinanceModules locale={locale} onNavigate={onNavigate} />
-          ) : (
+              )}
+
+              {accountSubTab === 'security' && (
             <div className="space-y-6">
               <section className="bg-white border border-slate-200 rounded-xl p-6">
                 <h2 className="font-display text-xl font-bold text-slate-900 mb-4">Change Password</h2>
@@ -1774,6 +2188,8 @@ export function StudentDashboard({
                     </button>
                   </form>
                 </section>
+              )}
+            </div>
               )}
             </div>
           )}

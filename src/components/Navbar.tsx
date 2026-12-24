@@ -12,6 +12,7 @@ export type AppView =
   | { type: 'course-detail'; slug: string }
   | { type: 'learn'; slug: string; lessonId?: number }
   | { type: 'verify-certificate'; code?: string }
+  | { type: 'current-affairs' }
   | { type: 'exams'; categorySlug?: string; initialQuery?: string }
   | { type: 'exam-detail'; slug: string }
   | { type: 'subject-detail'; slug: string }
@@ -51,7 +52,7 @@ function targetToView(target: NavTargetKey): AppView {
     case 'exams':
       return { type: 'exams' };
     case 'current-affairs':
-      return { type: 'page', slug: 'current-affairs' };
+      return { type: 'current-affairs' };
     case 'verify-certificate':
       return { type: 'verify-certificate' };
     case 'contact':
@@ -84,7 +85,10 @@ function isTargetActive(target: NavTargetKey, currentView: AppView): boolean {
         currentView.type === 'subject-detail'
       );
     case 'current-affairs':
-      return currentView.type === 'page' && currentView.slug === 'current-affairs';
+      return (
+        currentView.type === 'current-affairs' ||
+        (currentView.type === 'page' && currentView.slug === 'current-affairs')
+      );
     case 'verify-certificate':
       return currentView.type === 'verify-certificate';
     case 'contact':
