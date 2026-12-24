@@ -305,63 +305,85 @@ export function createPhase6Router() {
     const doubtId = Number(req.params.id);
     const targetType = req.body?.target_type === 'answer' ? 'answer' : 'doubt';
     const targetId = targetType === 'answer' ? Number(req.body?.target_id) : doubtId;
-    if (!Number.isInteger(targetId) || targetId <= 0) return res.status(400).json({ error: 'Invalid target id.' });
+    if (!Number.isSafeInteger(targetId) || targetId <= 0) return res.status(400).json({ error: 'Invalid target id.' });
 
     const db = getDb();
     const table = targetType === 'answer' ? 'community_doubt_answers' : 'community_doubts';
-    const exists = db.prepare(`SELECT id, upvotes FROM ${table} WHERE id = ?`).get(targetId) as
-      | { id: number; upvotes: number }
-      | undefined;
-    if (!exists) return res.status(404).json({ error: 'Item not found.' });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const exists = db.prepare(`SELECT id, upvotes, author_id FROM ${table} WHERE id = ?`).get(targetId) as
+        | { id: number; upvotes: number; author_id: number }
+        | undefined;
+      if (!exists) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'Item not found.' });
+      }
+      if (exists.author_id === req.user!.id) {
+        db.exec('ROLLBACK');
+        return res.status(403).json({ error: 'You cannot vote for your own content.' });
+      }
 
-    const existing = db
-      .prepare('SELECT 1 FROM community_doubt_votes WHERE user_id = ? AND target_type = ? AND target_id = ?')
-      .get(req.user!.id, targetType, targetId);
+      const existing = db
+        .prepare('SELECT 1 FROM community_doubt_votes WHERE user_id = ? AND target_type = ? AND target_id = ?')
+        .get(req.user!.id, targetType, targetId);
+      if (existing) {
+        db.prepare('DELETE FROM community_doubt_votes WHERE user_id = ? AND target_type = ? AND target_id = ?')
+          .run(req.user!.id, targetType, targetId);
+        db.prepare(`UPDATE ${table} SET upvotes = MAX(0, upvotes - 1) WHERE id = ?`).run(targetId);
+        db.exec('COMMIT');
+        return res.json({ voted: false, upvotes: Math.max(0, exists.upvotes - 1) });
+      }
 
-    if (existing) {
-      db.prepare('DELETE FROM community_doubt_votes WHERE user_id = ? AND target_type = ? AND target_id = ?').run(
-        req.user!.id,
-        targetType,
-        targetId
-      );
-      db.prepare(`UPDATE ${table} SET upvotes = MAX(0, upvotes - 1) WHERE id = ?`).run(targetId);
-      return res.json({ voted: false, upvotes: Math.max(0, exists.upvotes - 1) });
+      db.prepare(
+        'INSERT INTO community_doubt_votes (user_id, target_type, target_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
+      ).run(req.user!.id, targetType, targetId);
+      const current = db.prepare(`SELECT upvotes FROM ${table} WHERE id = ?`).get(targetId) as { upvotes: number };
+      db.prepare(`UPDATE ${table} SET upvotes = upvotes + 1 WHERE id = ?`).run(targetId);
+      db.exec('COMMIT');
+      return res.json({ voted: true, upvotes: Number(current.upvotes) + 1 });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
     }
-
-    db.prepare('INSERT INTO community_doubt_votes (user_id, target_type, target_id) VALUES (?, ?, ?)').run(
-      req.user!.id,
-      targetType,
-      targetId
-    );
-    db.prepare(`UPDATE ${table} SET upvotes = upvotes + 1 WHERE id = ?`).run(targetId);
-    return res.json({ voted: true, upvotes: exists.upvotes + 1 });
   });
 
   router.post('/student/doubts/:id/accept/:answerId', requireAuth, (req: AuthedRequest, res) => {
     const doubtId = Number(req.params.id);
     const answerId = Number(req.params.answerId);
-    const db = getDb();
-
-    const doubt = db.prepare('SELECT id, author_id FROM community_doubts WHERE id = ?').get(doubtId) as
-      | { id: number; author_id: number }
-      | undefined;
-    if (!doubt) return res.status(404).json({ error: 'Doubt not found.' });
-    if (doubt.author_id !== req.user!.id && !isStaffUser(req.user)) {
-      return res.status(403).json({ error: 'Only the doubt author or faculty can accept an answer.' });
+    if (!Number.isSafeInteger(doubtId) || doubtId <= 0 || !Number.isSafeInteger(answerId) || answerId <= 0) {
+      return res.status(400).json({ error: 'Invalid doubt or answer id.' });
     }
-
-    const ans = db
-      .prepare('SELECT id FROM community_doubt_answers WHERE id = ? AND doubt_id = ?')
-      .get(answerId, doubtId);
-    if (!ans) return res.status(404).json({ error: 'Answer not found for this doubt.' });
-
-    db.prepare('UPDATE community_doubt_answers SET is_accepted = 0 WHERE doubt_id = ?').run(doubtId);
-    db.prepare('UPDATE community_doubt_answers SET is_accepted = 1 WHERE id = ?').run(answerId);
-    db.prepare("UPDATE community_doubts SET accepted_answer_id = ?, status = 'solved', updated_at = datetime('now') WHERE id = ?").run(
-      answerId,
-      doubtId
-    );
-    return res.json({ ok: true, status: 'solved', accepted_answer_id: answerId });
+    const db = getDb();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const doubt = db.prepare('SELECT id, author_id FROM community_doubts WHERE id = ?').get(doubtId) as
+        | { id: number; author_id: number }
+        | undefined;
+      if (!doubt) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'Doubt not found.' });
+      }
+      if (doubt.author_id !== req.user!.id && !isStaffUser(req.user)) {
+        db.exec('ROLLBACK');
+        return res.status(403).json({ error: 'Only the doubt author or faculty can accept an answer.' });
+      }
+      const answer = db.prepare('SELECT id FROM community_doubt_answers WHERE id = ? AND doubt_id = ?')
+        .get(answerId, doubtId);
+      if (!answer) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'Answer not found for this doubt.' });
+      }
+      db.prepare('UPDATE community_doubt_answers SET is_accepted = 0 WHERE doubt_id = ?').run(doubtId);
+      db.prepare('UPDATE community_doubt_answers SET is_accepted = 1, updated_at = datetime(\'now\') WHERE id = ? AND doubt_id = ?')
+        .run(answerId, doubtId);
+      db.prepare("UPDATE community_doubts SET accepted_answer_id = ?, status = 'solved', updated_at = datetime('now') WHERE id = ?")
+        .run(answerId, doubtId);
+      db.exec('COMMIT');
+      return res.json({ ok: true, status: 'solved', accepted_answer_id: answerId });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
+    }
   });
 
   router.post('/admin/doubts/:id/pin', requirePermission(['cms.manage', 'dashboard.view']), (req, res) => {
