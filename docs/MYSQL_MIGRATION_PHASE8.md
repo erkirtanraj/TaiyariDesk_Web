@@ -59,11 +59,16 @@ Consequently, swapping the connection implementation or changing an environment 
 
 ### 8C — Schema migrations and data contract
 
-- Move schema changes out of startup seeding and into ordered, versioned migrations.
-- Create canonical MySQL migrations for every Phase 1–7 table, foreign key, unique constraint and index.
-- Convert SQLite-specific DDL and SQL deliberately, including generated IDs, booleans, date/time defaults, upserts, conflict handling, JSON/text fields and metadata inspection.
-- Keep reference/catalogue seeding separate, deterministic and safe to rerun.
-- Add schema-parity checks and migration up/down or forward-recovery documentation. Destructive down migrations must not be used for production rollback.
+- [x] Audited all seven SQLite schema initializers and captured 116 application tables and 67 declared/runtime indexes.
+- [x] Added an ordered schema-only migration (`0001_phase1_to_phase7_schema`) with InnoDB, utf8mb4, explicit collation, generated IDs, timestamp defaults and MySQL-compatible text/index handling.
+- [x] Added `schema_migrations` tracking and retry-safe DDL application. MySQL DDL is not falsely wrapped in a transaction because MySQL implicitly commits DDL.
+- [x] Added `information_schema` table/index parity verification.
+- [x] Added fake-adapter tests for coverage, dialect cleanup, idempotent application and parity reporting.
+- [x] Added explicit operator command: `npm run db:migrate:mysql`.
+- [ ] Run the migration and full application suite against a real MySQL 8 instance in Phase 8E.
+- [ ] Verify column types, constraints, generated-ID semantics and application query compatibility while converting call sites in Phase 8D.
+
+**Important boundary:** Phase 8C provides schema DDL and a migration command, not an application cutover. Run it only against a dedicated empty/staging MySQL database until Phase 8D/8E has verified the full application. Do not run it against production yet.
 
 ### 8D — Application query and transaction conversion
 
