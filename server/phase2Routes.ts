@@ -54,7 +54,7 @@ function recomputeTestLeaderboard(testId: number): void {
        FROM test_results r
        INNER JOIN test_attempts a ON a.id = r.attempt_id
        WHERE r.test_id = ?
-       ORDER BY r.final_score DESC, r.accuracy DESC, r.time_taken_seconds ASC`
+       ORDER BY r.final_score DESC, r.accuracy DESC, r.time_taken_seconds ASC, a.submitted_at ASC, r.attempt_id ASC`
     )
     .all(testId) as Array<{
     attempt_id: number;
@@ -557,11 +557,14 @@ export function createPhase2Router() {
          LIMIT 50`
       )
       .all(testId) as Array<Record<string, unknown>>;
+    const totalParticipants = (
+      db.prepare('SELECT COUNT(*) as c FROM leaderboard_entries WHERE test_id = ?').get(testId) as { c: number }
+    ).c;
 
     res.json({
       test: testRow,
       rankingStatus: testRow.leaderboard_finalized ? 'Final' : 'Preliminary',
-      totalParticipants: entries.length,
+      totalParticipants,
       entries: entries.map((e) => ({
         rank_position: e.rank_position,
         percentile: e.percentile,
@@ -795,7 +798,14 @@ export function createPhase2Router() {
       : selectedAnswer
       ? 'answered'
       : 'not_answered';
-    const timeSpent = Math.max(0, Math.min(7200, Number(req.body?.time_spent_seconds || 0)));
+    const requestedTimeSpent = Number(req.body?.time_spent_seconds ?? 0);
+    const timeSpent = Number.isFinite(requestedTimeSpent)
+      ? Math.max(0, Math.min(7200, requestedTimeSpent))
+      : 0;
+
+    if (!Number.isSafeInteger(attemptId) || attemptId <= 0 || !Number.isSafeInteger(questionId) || questionId <= 0) {
+      return res.status(400).json({ error: 'A valid attempt and question ID are required.' });
+    }
 
     // Serialize answer writes with final submission. Re-read state after acquiring the write lock.
     db.exec('BEGIN IMMEDIATE');
