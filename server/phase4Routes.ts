@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express, { type Response } from 'express';
-import { getDb, logAudit } from './db.ts';
+import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
+import { createPersistentRateLimiter } from './security.ts';
 import {
   checkReferralEligibility,
   computeCartTotals,
@@ -135,16 +136,27 @@ function postWalletLedgerEntry(params: {
     balance_paise: number;
   };
 
-  const nextBalance =
-    params.txnType === 'credit' ? wallet.balance_paise + amt : wallet.balance_paise - amt;
-  if (nextBalance < 0) {
-    throw new Error('Insufficient wallet balance for this debit.');
+  let nextBalance: number;
+  if (params.txnType === 'debit') {
+    const debitRes = db
+      .prepare(
+        "UPDATE wallets SET balance_paise = balance_paise - ?, updated_at = datetime('now') WHERE id = ? AND balance_paise >= ?"
+      )
+      .run(amt, wallet.id, amt);
+    if (Number(debitRes.changes || 0) !== 1) {
+      throw new Error('Insufficient wallet balance for this debit.');
+    }
+    nextBalance = (
+      db.prepare('SELECT balance_paise FROM wallets WHERE id = ?').get(wallet.id) as { balance_paise: number }
+    ).balance_paise;
+  } else {
+    db.prepare(
+      "UPDATE wallets SET balance_paise = balance_paise + ?, updated_at = datetime('now') WHERE id = ?"
+    ).run(amt, wallet.id);
+    nextBalance = (
+      db.prepare('SELECT balance_paise FROM wallets WHERE id = ?').get(wallet.id) as { balance_paise: number }
+    ).balance_paise;
   }
-
-  db.prepare("UPDATE wallets SET balance_paise = ?, updated_at = datetime('now') WHERE id = ?").run(
-    nextBalance,
-    wallet.id
-  );
   db.prepare(
     `INSERT INTO wallet_transactions
      (wallet_id, user_id, txn_type, source_type, amount_paise, balance_after_paise, reference_id, description, actor_user_id)
@@ -1972,7 +1984,13 @@ export function createPhase4Router() {
   // 4. IDEMPOTENT RAW-BODY RAZORPAY WEBHOOK HANDLER
   // =========================================================================
 
-  router.post('/webhooks/razorpay', (req: RawBodyRequest, res) => {
+  const webhookRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'rzp_webhook',
+    windowMs: 60_000,
+    maxRequests: 120,
+  });
+
+  router.post('/webhooks/razorpay', webhookRateLimit, (req: RawBodyRequest, res) => {
     const gw = getGatewayRuntimeConfig();
     const signatureHeader = String(req.headers['x-razorpay-signature'] || '');
     const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8');

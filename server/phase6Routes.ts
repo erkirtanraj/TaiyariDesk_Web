@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { getDb, logAudit } from './db.ts';
+import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
 import { seedCommunityDoubtsIfEmpty } from './phase6Db.ts';
 import { computeNextSm2Review, isValidEmailAddress, type Sm2Quality } from './phase6Engine.ts';
 import {
@@ -60,16 +60,8 @@ function escapeHtmlBasic(str: string): string {
 
 export function createPhase6Router() {
   const router = express.Router();
-  const doubtRateMap = new Map<number, number[]>();
-
   const checkRate = (userId: number, maxPer5Min: number): boolean => {
-    const now = Date.now();
-    const windowMs = 5 * 60 * 1000;
-    const recent = (doubtRateMap.get(userId) || []).filter((ts) => now - ts < windowMs);
-    if (recent.length >= maxPer5Min) return false;
-    recent.push(now);
-    doubtRateMap.set(userId, recent);
-    return true;
+    return sqliteRateLimitStore.consume(`doubt_u${userId}_m${maxPer5Min}`, 5 * 60 * 1000, maxPer5Min).allowed;
   };
 
   // ===========================================================================
@@ -519,9 +511,13 @@ export function createPhase6Router() {
     const db = getDb();
     const deckId = Number(req.params.id);
     const deck = db
-      .prepare('SELECT id FROM flashcard_decks WHERE id = ? AND (is_public = 1 OR created_by = ?)')
-      .get(deckId, req.user!.id);
+      .prepare('SELECT id, is_public, created_by FROM flashcard_decks WHERE id = ?')
+      .get(deckId) as { id: number; is_public: number; created_by: number | null } | undefined;
     if (!deck) return res.status(404).json({ error: 'Flashcard deck not found.' });
+    // Prevent unauthorized modification of shared public decks by non-owner students
+    if (deck.created_by !== req.user!.id && !isStaffUser(req.user)) {
+      return res.status(403).json({ error: 'You can only add cards to your own flashcard decks.' });
+    }
 
     const frontEn = String(req.body?.front_en || '').trim().slice(0, 500);
     const frontHi = String(req.body?.front_hi || frontEn).trim().slice(0, 500);

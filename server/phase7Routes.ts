@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { getDb, logAudit } from './db.ts';
+import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
+import { createPersistentRateLimiter } from './security.ts';
 import { computeQuestionContentHash } from './examEngine.ts';
 import { extractStudyAssetsFromContentWithAi } from './geminiService.ts';
 import { generateReferralCode } from './paymentEngine.ts';
@@ -608,24 +609,122 @@ export function createPhase7Router() {
     }
     const effectiveState = stateFilter || myState || 'Jharkhand';
 
-    const rankedAll = students
-      .filter((s) => {
-        if (scope === 'state' && s.state.toLowerCase() !== effectiveState.toLowerCase()) return false;
-        if (examFilter > 0 && Number(s.target_exam_id) !== examFilter) return false;
-        return true;
-      })
+    const filteredStudents = students.filter((s) => {
+      if (scope === 'state' && s.state.toLowerCase() !== effectiveState.toLowerCase()) return false;
+      if (examFilter > 0 && Number(s.target_exam_id) !== examFilter) return false;
+      return true;
+    });
+
+    // Constant-query bulk aggregation (eliminates N+1 per-student queries)
+    const testAggRows = db
+      .prepare(
+        `SELECT user_id,
+                COUNT(*) as attempts,
+                SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) as passed_attempts,
+                MAX(accuracy) as best_accuracy,
+                AVG(accuracy) as avg_accuracy
+         FROM test_results
+         GROUP BY user_id`
+      )
+      .all() as Array<{
+      user_id: number;
+      attempts: number;
+      passed_attempts: number | null;
+      best_accuracy: number | null;
+      avg_accuracy: number | null;
+    }>;
+    const testAggMap = new Map(testAggRows.map((r) => [Number(r.user_id), r]));
+
+    const periodAggRows = dateClause
+      ? (db
+          .prepare(
+            `SELECT tr.user_id, COUNT(*) as c, AVG(tr.accuracy) as acc
+             FROM test_results tr
+             WHERE 1=1 ${dateClause}
+             GROUP BY tr.user_id`
+          )
+          .all() as Array<{ user_id: number; c: number; acc: number | null }>)
+      : [];
+    const periodAggMap = new Map(periodAggRows.map((r) => [Number(r.user_id), r]));
+
+    const battleRows = db
+      .prepare('SELECT user_id, COUNT(DISTINCT battle_id) as c FROM live_battle_registrations GROUP BY user_id')
+      .all() as Array<{ user_id: number; c: number }>;
+    const battleMap = new Map(battleRows.map((r) => [Number(r.user_id), Number(r.c || 0)]));
+
+    const doubtRows = db
+      .prepare(
+        `SELECT author_id as user_id,
+                COUNT(*) as answered,
+                SUM(CASE WHEN is_instructor_verified = 1 OR is_accepted = 1 THEN 1 ELSE 0 END) as verified
+         FROM community_doubt_answers
+         GROUP BY author_id`
+      )
+      .all() as Array<{ user_id: number; answered: number; verified: number | null }>;
+    const doubtMap = new Map(doubtRows.map((r) => [Number(r.user_id), r]));
+
+    const cardRows = db
+      .prepare('SELECT user_id, COUNT(*) as c FROM flashcard_progress GROUP BY user_id')
+      .all() as Array<{ user_id: number; c: number }>;
+    const cardMap = new Map(cardRows.map((r) => [Number(r.user_id), Number(r.c || 0)]));
+
+    const recentActivityRows = db
+      .prepare(
+        `SELECT user_id, activity_date FROM student_study_activity
+         WHERE activity_date >= date('now', '-60 days')
+           AND (minutes_studied > 0 OR questions_practiced > 0 OR quizzes_completed > 0 OR lessons_completed > 0)
+         ORDER BY user_id ASC, activity_date DESC`
+      )
+      .all() as Array<{ user_id: number; activity_date: string }>;
+    const activityDatesByUser = new Map<number, Set<string>>();
+    for (const ar of recentActivityRows) {
+      const uid = Number(ar.user_id);
+      let set = activityDatesByUser.get(uid);
+      if (!set) {
+        set = new Set<string>();
+        activityDatesByUser.set(uid, set);
+      }
+      set.add(String(ar.activity_date));
+    }
+    const computeStreakFromSet = (dateSet?: Set<string>): number => {
+      if (!dateSet || dateSet.size === 0) return 0;
+      const cursor = new Date();
+      let streak = 0;
+      for (let i = 0; i < 60; i++) {
+        const key = cursor.toISOString().slice(0, 10);
+        if (dateSet.has(key)) {
+          streak++;
+        } else if (i === 0) {
+          // Allow today to not be logged yet if yesterday was active
+        } else {
+          break;
+        }
+        cursor.setUTCDate(cursor.getUTCDate() - 1);
+      }
+      return streak;
+    };
+
+    const rankedAll = filteredStudents
       .map((s) => {
-        // Compute period-sensitive test stats + global XP snapshot
-        const snap = computeUserXpSnapshot(db, s.id);
-        const periodStats = dateClause
-          ? (db
-              .prepare(
-                `SELECT COUNT(*) as c, AVG(accuracy) as acc
-                 FROM test_results tr WHERE tr.user_id = ? ${dateClause}`
-              )
-              .get(s.id) as { c: number; acc: number | null })
-          : null;
-        const periodXp = periodStats ? Number(periodStats.c || 0) * 65 : snap.totalXp;
+        const t = testAggMap.get(s.id);
+        const d = doubtMap.get(s.id);
+        const battlesJoined = battleMap.get(s.id) || 0;
+        const flashcardsReviewed = cardMap.get(s.id) || 0;
+        const streakDays = computeStreakFromSet(activityDatesByUser.get(s.id));
+        const attempts = Number(t?.attempts || 0);
+        const avgAccuracy = Number((t?.avg_accuracy || 0).toFixed(1));
+        const snap = computeXpAndBadges({
+          attempts,
+          passedAttempts: Number(t?.passed_attempts || 0),
+          bestAccuracy: Number(t?.best_accuracy || 0),
+          battlesJoined,
+          streakDays,
+          doubtsAnswered: Number(d?.answered || 0),
+          verifiedAnswers: Number(d?.verified || 0),
+          flashcardsReviewed,
+        });
+        const periodStats = periodAggMap.get(s.id);
+        const periodXp = periodStats ? Number(periodStats.c || 0) * 65 : 0;
         return {
           user_id: s.id,
           name: s.name,
@@ -633,10 +732,10 @@ export function createPhase7Router() {
           target_exam_name: s.target_exam_name || 'Competitive Exams',
           xp: period === 'all' ? snap.totalXp : periodXp,
           level: snap.level,
-          attempts: snap.attempts,
-          battles_joined: snap.battlesJoined,
-          streak_days: snap.streakDays,
-          avg_accuracy: periodStats && periodStats.acc !== null ? Number(periodStats.acc.toFixed(1)) : snap.avgAccuracy,
+          attempts,
+          battles_joined: battlesJoined,
+          streak_days: streakDays,
+          avg_accuracy: periodStats && periodStats.acc !== null ? Number(periodStats.acc.toFixed(1)) : avgAccuracy,
           badges_earned: snap.badges.filter((b) => b.earned).length,
           is_me: user ? s.id === user.id : false,
         };
@@ -800,7 +899,15 @@ export function createPhase7Router() {
   // 4. ADMIN AI PDF / NOTES -> BILINGUAL MCQs & FLASHCARDS EXTRACTOR
   // ===========================================================================
 
-  router.post('/admin/ai/extract-pdf-assets', requirePermission(['questions.manage', 'dashboard.view']), async (req, res) => {
+  const aiExtractRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'ai_pdf_extract',
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 10,
+    keyFn: (req) => String((req as AuthedRequest).user?.id || req.ip || 'anon'),
+    message: 'AI PDF extraction rate limit reached. Please wait a couple of minutes.',
+  });
+
+  router.post('/admin/ai/extract-pdf-assets', requirePermission(['questions.manage', 'dashboard.view']), aiExtractRateLimit, async (req, res) => {
     const sourceText = String(req.body?.source_text || '').trim();
     const rawPdf = String(req.body?.pdf_base64 || '').trim();
     const examName = String(req.body?.exam_name || 'SSC CGL').trim().slice(0, 80);
@@ -844,7 +951,8 @@ export function createPhase7Router() {
     const db = getDb();
     const subjectId = Number(req.body?.subject_id);
     const items = Array.isArray(req.body?.questions) ? req.body.questions : [];
-    const approveImmediately = req.body?.approve_immediately !== false;
+    // AI-generated questions always enter 'review' status unless explicitly approved
+    const approveImmediately = req.body?.approve_immediately === true;
 
     const subj = db
       .prepare(

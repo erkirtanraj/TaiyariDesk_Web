@@ -5,13 +5,16 @@ import {
   getActiveDatabasePathInfo,
   getDb,
   logAudit,
+  sqliteRateLimitStore,
   switchDatabasePath,
 } from './db.ts';
 import { fireAndForgetSmtpEmail } from './smtpService.ts';
 import {
-  createRateLimiter,
+  createPersistentRateLimiter,
   generateOpaqueToken,
+  getSafeClientIp,
   hashPassword,
+  hashPasswordAsync,
   hashToken,
   hasPermission,
   sanitizeHexColor,
@@ -19,7 +22,7 @@ import {
   sanitizeUrl,
   validateEmail,
   validatePasswordStrength,
-  verifyPassword,
+  verifyPasswordAsync,
   verifySecretTimingSafe,
 } from './security.ts';
 import { attributeReferralOnRegistration, getGatewayRuntimeConfig } from './phase4Routes.ts';
@@ -50,9 +53,7 @@ export interface AuthedRequest extends Request {
 }
 
 export function getClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
-  return req.ip || req.socket.remoteAddress || '127.0.0.1';
+  return getSafeClientIp(req);
 }
 
 function loadUserWithRbac(userId: number): AuthUser | null {
@@ -267,13 +268,34 @@ function isMailConfigured(): boolean {
 
 export function createApiRouter() {
   const router = express.Router();
-  const authRateLimit = createRateLimiter(60_000, 30);
-  const contactRateLimit = createRateLimiter(60_000, 15);
+  const authRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'auth',
+    windowMs: 60_000,
+    maxRequests: 30,
+  });
+  const contactRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'contact',
+    windowMs: 60_000,
+    maxRequests: 15,
+  });
 
   router.get('/health', (_req, res) => {
-    const db = getDb();
-    const ok = db.prepare('SELECT 1 as ok').get() as { ok: number };
-    res.json({ status: 'ok', database: ok.ok === 1 ? 'connected' : 'error' });
+    try {
+      const db = getDb();
+      const ok = db.prepare('SELECT 1 as ok').get() as { ok: number };
+      return res.json({
+        status: ok.ok === 1 ? 'ok' : 'degraded',
+        database: ok.ok === 1 ? 'connected' : 'error',
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      return res.status(503).json({
+        status: 'error',
+        database: 'unavailable',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -287,7 +309,7 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/auth/setup-admin', authRateLimit, (req, res) => {
+  router.post('/auth/setup-admin', authRateLimit, async (req, res) => {
     if (!isAdminSetupRequired()) {
       return res.status(403).json({ error: 'Super Admin setup has already been completed.' });
     }
@@ -315,8 +337,9 @@ export function createApiRouter() {
       return res.status(500).json({ error: 'System roles not initialized.' });
     }
 
+    const passwordHash = await hashPasswordAsync(cleanPass);
     try {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       const existingSuper = db
         .prepare(
           `SELECT COUNT(*) as c FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = 'super_admin'`
@@ -338,7 +361,7 @@ export function createApiRouter() {
           `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
            VALUES (?, ?, '', ?, 'en', 'active', datetime('now'))`
         )
-        .run(cleanName, cleanEmail, hashPassword(cleanPass));
+        .run(cleanName, cleanEmail, passwordHash);
 
       const userId = Number(ins.lastInsertRowid);
       db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, superRole.id);
@@ -366,7 +389,7 @@ export function createApiRouter() {
     }
   });
 
-  router.post('/auth/register', authRateLimit, (req, res) => {
+  router.post('/auth/register', authRateLimit, async (req, res) => {
     const { name, email, phone, password, preferred_locale, target_exam_id, referral_code } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -408,15 +431,16 @@ export function createApiRouter() {
 
     const rawVerifyToken = generateOpaqueToken(24);
     const verifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const passwordHash = await hashPasswordAsync(cleanPass);
 
     try {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       const ins = db
         .prepare(
           `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status)
            VALUES (?, ?, ?, ?, ?, 'active')`
         )
-        .run(cleanName, cleanEmail, cleanPhone, hashPassword(cleanPass), locale);
+        .run(cleanName, cleanEmail, cleanPhone, passwordHash, locale);
       const userId = Number(ins.lastInsertRowid);
 
       db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, studentRole.id);
@@ -469,7 +493,7 @@ export function createApiRouter() {
     }
   });
 
-  router.post('/auth/login', authRateLimit, (req, res) => {
+  router.post('/auth/login', authRateLimit, async (req, res) => {
     const { email, password } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPass = String(password || '');
@@ -480,6 +504,29 @@ export function createApiRouter() {
     }
 
     const db = getDb();
+
+    // Per-account brute-force protection: temporarily throttle after 8 failed attempts in 15 minutes
+    const recentFailures = (
+      db
+        .prepare(
+          `SELECT COUNT(*) as c FROM login_attempts
+           WHERE email = ? AND succeeded = 0 AND attempted_at >= datetime('now', '-15 minutes')`
+        )
+        .get(cleanEmail) as { c: number }
+    ).c;
+    if (recentFailures >= 8) {
+      res.setHeader('Retry-After', '900');
+      logAudit(db, {
+        actorEmail: cleanEmail,
+        action: 'auth.login_throttled',
+        entityType: 'user',
+        details: `Blocked after ${recentFailures} failed attempts in 15 minutes.`,
+        ipAddress: ip,
+      });
+      return res.status(429).json({
+        error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.',
+      });
+    }
 
     // Authoritative server-side env admin password override (if configured in environment)
     const envAdmin = getEnvBootstrapAdmin();
@@ -496,12 +543,13 @@ export function createApiRouter() {
         .get(cleanEmail) as { id: number; status: string } | undefined;
       let adminUserId: number;
       if (!existing) {
+        const adminHash = await hashPasswordAsync(envAdmin.password);
         const ins = db
           .prepare(
             `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
              VALUES (?, ?, ?, ?, 'en', 'active', datetime('now'))`
           )
-          .run('TaiyariDesk Super Admin', cleanEmail, '+91 80024 19000', hashPassword(envAdmin.password));
+          .run('TaiyariDesk Super Admin', cleanEmail, '+91 80024 19000', adminHash);
         adminUserId = Number(ins.lastInsertRowid);
       } else {
         if (existing.status !== 'active') {
@@ -531,7 +579,8 @@ export function createApiRouter() {
       .prepare('SELECT id, password_hash, status FROM users WHERE email = ?')
       .get(cleanEmail) as { id: number; password_hash: string; status: string } | undefined;
 
-    if (!row || !verifyPassword(cleanPass, row.password_hash)) {
+    const passwordValid = row ? await verifyPasswordAsync(cleanPass, row.password_hash) : false;
+    if (!row || !passwordValid) {
       db.prepare(
         `INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)`
       ).run(cleanEmail, ip);
@@ -594,7 +643,7 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Verification token is invalid or has expired.' });
     }
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare(`UPDATE users SET email_verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(
         record.user_id
@@ -679,7 +728,7 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/auth/reset-password', authRateLimit, (req, res) => {
+  router.post('/auth/reset-password', authRateLimit, async (req, res) => {
     const rawToken = String(req.body?.token || '').trim();
     const newPassword = String(req.body?.password || '');
     const passCheck = validatePasswordStrength(newPassword);
@@ -701,10 +750,11 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Reset code is invalid or expired.' });
     }
 
-    db.exec('BEGIN');
+    const newHash = await hashPasswordAsync(newPassword);
+    db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        hashPassword(newPassword),
+        newHash,
         record.user_id
       );
       db.prepare(`UPDATE password_resets SET used_at = datetime('now') WHERE id = ?`).run(record.id);
@@ -725,7 +775,7 @@ export function createApiRouter() {
     }
   });
 
-  router.post('/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+  router.post('/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
     const passCheck = validatePasswordStrength(newPassword);
@@ -738,12 +788,13 @@ export function createApiRouter() {
       .prepare('SELECT password_hash FROM users WHERE id = ?')
       .get(req.user!.id) as { password_hash: string } | undefined;
 
-    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+    if (!row || !(await verifyPasswordAsync(currentPassword, row.password_hash))) {
       return res.status(400).json({ error: 'Current password is incorrect.' });
     }
 
+    const nextHash = await hashPasswordAsync(newPassword);
     db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
-      hashPassword(newPassword),
+      nextHash,
       req.user!.id
     );
     logAudit(db, {
@@ -757,7 +808,7 @@ export function createApiRouter() {
     return res.json({ ok: true });
   });
 
-  router.delete('/auth/account', requireAuth, (req: AuthedRequest, res) => {
+  router.delete('/auth/account', requireAuth, async (req: AuthedRequest, res) => {
     if (req.user!.roles.includes('super_admin')) {
       return res.status(403).json({ error: 'Super Admin accounts cannot be self-deleted.' });
     }
@@ -767,11 +818,11 @@ export function createApiRouter() {
       .prepare('SELECT password_hash FROM users WHERE id = ?')
       .get(req.user!.id) as { password_hash: string } | undefined;
 
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    if (!row || !(await verifyPasswordAsync(password, row.password_hash))) {
       return res.status(400).json({ error: 'Please confirm your current password to delete your account.' });
     }
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       logAudit(db, {
         actorUserId: req.user!.id,
@@ -1605,7 +1656,7 @@ export function createApiRouter() {
     }
 
     try {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       const ins = db
         .prepare(
           `INSERT INTO users (name, email, phone, password_hash, status, email_verified_at)
@@ -1654,7 +1705,7 @@ export function createApiRouter() {
       return res.status(403).json({ error: 'Only Super Admin can modify a Super Admin account.' });
     }
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       if (status === 'active' || status === 'suspended') {
         if (targetId === req.user!.id && status === 'suspended') {
@@ -1739,7 +1790,7 @@ export function createApiRouter() {
       return res.status(409).json({ error: 'A role with this slug already exists.' });
     }
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       const ins = db
         .prepare('INSERT INTO roles (slug, name_en, name_hi, description, is_system) VALUES (?, ?, ?, ?, 0)')
@@ -1780,7 +1831,7 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Super Admin always retains all permissions.' });
     }
 
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM role_permissions WHERE role_id = ?').run(roleId);
       const getPerm = db.prepare('SELECT id FROM permissions WHERE slug = ?');
@@ -2822,7 +2873,7 @@ export function createApiRouter() {
        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, setting_group = excluded.setting_group, updated_at = datetime('now')`
     );
 
-    activeDb.exec('BEGIN');
+    activeDb.exec('BEGIN IMMEDIATE');
     try {
       // 1. Admin Credentials
       if (wantsAdminUpdate) {

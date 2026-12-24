@@ -134,9 +134,16 @@ test('Phase 6 API: community doubts, flashcards SM-2, custom CBT drill + topper 
   assert.equal(reviewRes.data.interval_days, 1);
   assert.equal(reviewRes.data.repetitions, 1);
 
-  const addCardRes = await reqJson<{ id: number }>(`/api/student/flashcards/decks/${deckId}/cards`, {
+  const studentAddBlocked = await reqJson<{ error: string }>(`/api/student/flashcards/decks/${deckId}/cards`, {
     method: 'POST',
     token: studentToken,
+    body: { front_en: 'Capital of Jharkhand?', back_en: 'Ranchi', tag: 'Static GK' },
+  });
+  assert.equal(studentAddBlocked.status, 403);
+
+  const addCardRes = await reqJson<{ id: number }>(`/api/student/flashcards/decks/${deckId}/cards`, {
+    method: 'POST',
+    token: adminToken,
     body: { front_en: 'Capital of Jharkhand?', back_en: 'Ranchi', tag: 'Static GK' },
   });
   assert.equal(addCardRes.status, 201);

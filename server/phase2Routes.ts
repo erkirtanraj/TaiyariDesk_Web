@@ -1,5 +1,5 @@
 import express from 'express';
-import { getDb, logAudit } from './db.ts';
+import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
 import {
   computeLeaderboard,
   computeQuestionContentHash,
@@ -22,7 +22,7 @@ import {
   type AuthedRequest,
 } from './routes.ts';
 import { buildTestSeriesJsonLd } from './lmsEngine.ts';
-import { createRateLimiter, generateOpaqueToken, sanitizeSlug, sanitizeUrl } from './security.ts';
+import { createPersistentRateLimiter, generateOpaqueToken, sanitizeSlug, sanitizeUrl } from './security.ts';
 import { checkPaidTestEntitlement } from './phase4Routes.ts';
 
 function shuffleArray<T>(arr: T[]): T[] {
@@ -173,7 +173,7 @@ export function finalizeAttemptSubmission(
   const effectiveEndMs = mode === 'auto_submitted' ? Math.min(Date.now(), deadlineMs) : Math.min(Date.now(), deadlineMs);
   const timeTaken = Math.max(1, Math.min(testRow.duration_seconds, Math.round((effectiveEndMs - startedMs) / 1000)));
 
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
     // Re-check inside transaction for strict idempotency under concurrency
     const raceCheck = db
@@ -247,7 +247,11 @@ export function finalizeAttemptSubmission(
 
 export function createPhase2Router() {
   const router = express.Router();
-  const cbtSaveRateLimit = createRateLimiter(60_000, 180);
+  const cbtSaveRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'cbt_save',
+    windowMs: 60_000,
+    maxRequests: 180,
+  });
 
   // ---------------------------------------------------------------------------
   // 1. PUBLIC TEST SERIES CATALOG & SAFE LEADERBOARD

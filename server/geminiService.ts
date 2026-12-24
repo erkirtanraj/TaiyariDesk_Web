@@ -20,24 +20,50 @@ function getAiClient(): GoogleGenAI {
   return cachedClient;
 }
 
+const AI_TIMEOUT_MS = 30_000;
+
+async function withAiTimeout<T>(promise: Promise<T>, ms = AI_TIMEOUT_MS): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error('AI request timed out. Please try again with a shorter prompt or fewer items.');
+          (e as Error & { statusCode?: number }).statusCode = 504;
+          reject(e);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function handleAiError(err: unknown): never {
   const raw = err instanceof Error ? err.message : String(err);
-  const statusMatch = raw.match(/\b(400|403|404|429|500|503)\b/);
+  const statusMatch = raw.match(/\b(400|403|404|429|500|503|504)\b/);
   const status = (err as { statusCode?: number; status?: number })?.statusCode
     || (err as { status?: number })?.status
     || (statusMatch ? Number(statusMatch[1]) : 502);
 
+  if (status === 504) {
+    const e = new Error('AI request timed out. Please try again shortly.');
+    (e as Error & { statusCode?: number }).statusCode = 504;
+    throw e;
+  }
   if (status === 429 || raw.includes('RESOURCE_EXHAUSTED')) {
-    const e = new Error('Gemini API quota reached (429). Please retry shortly or verify billing in Settings > Secrets.');
+    const e = new Error('AI quota reached (429). Please retry shortly.');
     (e as Error & { statusCode?: number }).statusCode = 429;
     throw e;
   }
   if (status === 403 || raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID')) {
-    const e = new Error('Gemini API key could not be verified. Please check GEMINI_API_KEY in Settings > Secrets.');
+    const e = new Error('AI service credentials could not be verified. Check server configuration.');
     (e as Error & { statusCode?: number }).statusCode = status;
     throw e;
   }
-  const e = new Error(raw || 'AI drafting request failed.');
+  console.error('[ai-service-error]', raw.slice(0, 300));
+  const e = new Error('AI generation request failed. Please try again.');
   (e as Error & { statusCode?: number }).statusCode = status >= 400 && status < 600 ? status : 502;
   throw e;
 }
@@ -70,7 +96,7 @@ export async function draftQuestionsWithAi(params: {
   const prompt = `Draft exactly ${safeCount} original, exam-ready bilingual (English + Devanagari Hindi) multiple-choice questions for the Indian competitive exam "${params.examName}" on topic "${params.topic}" at difficulty "${params.difficulty}". Each question must have 4 distinct options (A-D), exactly one unambiguous correct_answer, and crisp bilingual explanations.`;
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await withAiTimeout(ai.interactions.create({
       model: ADMIN_AI_MODEL,
       system_instruction: 'You are a senior Indian competitive examination paper setter creating accurate bilingual SSC/Railway/Teaching/State PSC MCQs.',
       input: prompt,
@@ -117,7 +143,7 @@ export async function draftQuestionsWithAi(params: {
           },
         },
       },
-    });
+    }));
     const text = interaction.output_text?.trim() || '[]';
     const parsed = JSON.parse(text);
     return Array.isArray(parsed) ? parsed : [];
@@ -154,7 +180,7 @@ export async function draftCourseBlueprintWithAi(params: {
   const prompt = `Draft a structured bilingual (English + Devanagari Hindi) online course blueprint for "${params.title}" targeting "${params.targetExam}" at "${params.level}" level, with exactly ${count} modules and 3 lessons per module.`;
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await withAiTimeout(ai.interactions.create({
       model: ADMIN_AI_MODEL,
       system_instruction: 'You are an EdTech curriculum architect designing concise, exam-aligned bilingual Indian competitive exam courses.',
       input: prompt,
@@ -213,7 +239,7 @@ export async function draftCourseBlueprintWithAi(params: {
           ],
         },
       },
-    });
+    }));
     const text = interaction.output_text?.trim() || '{}';
     return JSON.parse(text) as AiDraftedCourse;
   } catch (err) {
@@ -254,7 +280,7 @@ export async function draftCurrentAffairsWithAi(params: {
   const prompt = `Draft a crisp, exam-oriented bilingual (English + Devanagari Hindi) Current Affairs briefing on "${params.topic}" in category "${params.category}" with 2 linked bilingual practice MCQs for SSC, Railway, and State PSC aspirants.`;
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await withAiTimeout(ai.interactions.create({
       model: ADMIN_AI_MODEL,
       system_instruction: 'You are a bilingual Current Affairs editor for Indian government exam aspirants. Keep bullets factual and concise.',
       input: prompt,
@@ -305,7 +331,7 @@ export async function draftCurrentAffairsWithAi(params: {
           required: ['title_en', 'title_hi', 'summary_en', 'summary_hi', 'body_en', 'body_hi', 'exam_tags', 'quiz_questions'],
         },
       },
-    });
+    }));
     const text = interaction.output_text?.trim() || '{}';
     return JSON.parse(text) as AiDraftedCurrentAffairs;
   } catch (err) {
@@ -333,7 +359,7 @@ export async function generateCurrentAffairsQuizWithAi(params: {
   const prompt = `Generate exactly ${safeCount} original, exam-focused bilingual (English + Devanagari Hindi) multiple-choice practice questions on the daily current affairs topic "${params.topic}" (category: "${safeCategory}", difficulty: "${safeDiff}") for Indian competitive exams (SSC, Railway, Banking, Teaching, State PSC).${contextBlock}\n\nEach question MUST include:\n- 4 distinct, realistic options (A-D) in both English and natural Devanagari Hindi.\n- Exactly one unambiguous correct_answer (A, B, C, or D).\n- Concise, high-yield explanation_en AND explanation_hi explaining why the answer is right and mentioning key exam facts.`;
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await withAiTimeout(ai.interactions.create({
       model: ADMIN_AI_MODEL,
       system_instruction:
         'You are a bilingual Indian competitive exam educator specializing in daily current affairs practice quizzes. Return accurate, unambiguous MCQs with crisp English and Devanagari Hindi explanations.',
@@ -381,7 +407,7 @@ export async function generateCurrentAffairsQuizWithAi(params: {
           },
         },
       },
-    });
+    }));
     const text = interaction.output_text?.trim() || '[]';
     const parsed = JSON.parse(text);
     return Array.isArray(parsed) ? parsed : [];
@@ -446,7 +472,7 @@ export async function extractStudyAssetsFromContentWithAi(params: {
   });
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await withAiTimeout(ai.interactions.create({
       model: ADMIN_AI_MODEL,
       system_instruction:
         'You are a senior Indian competitive exam faculty editor converting PDFs and lecture notes into accurate bilingual SSC/Railway/Teaching/State PSC MCQs and spaced-repetition flashcards.',
@@ -508,7 +534,7 @@ export async function extractStudyAssetsFromContentWithAi(params: {
           required: ['summary_en', 'summary_hi', 'questions', 'flashcards'],
         },
       },
-    });
+    }));
     const text = interaction.output_text?.trim() || '{}';
     const parsed = JSON.parse(text) as Partial<AiExtractedStudyAssets>;
     return {

@@ -3,9 +3,24 @@ import type { Request, Response, NextFunction } from 'express';
 
 const SCRYPT_KEYLEN = 64;
 
+function scryptAsync(password: string, salt: string, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = (await scryptAsync(password, salt, SCRYPT_KEYLEN)).toString('hex');
   return `scrypt$${salt}$${derived}`;
 }
 
@@ -17,6 +32,21 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const [, salt, originalHex] = parts;
   if (!salt || !originalHex) return false;
   const derivedBuf = crypto.scryptSync(password, salt, SCRYPT_KEYLEN);
+  const originalBuf = Buffer.from(originalHex, 'hex');
+  if (derivedBuf.length !== originalBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(derivedBuf, originalBuf);
+}
+
+export async function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') {
+    return false;
+  }
+  const [, salt, originalHex] = parts;
+  if (!salt || !originalHex) return false;
+  const derivedBuf = await scryptAsync(password, salt, SCRYPT_KEYLEN);
   const originalBuf = Buffer.from(originalHex, 'hex');
   if (derivedBuf.length !== originalBuf.length) {
     return false;
@@ -72,7 +102,8 @@ export function sanitizeSlug(value: string): string {
 export function sanitizeUrl(url: string): string {
   const trimmed = String(url || '').trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/')) return trimmed;
+  // Allow root-relative paths but block protocol-relative URLs (e.g. //evil.com)
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -101,12 +132,38 @@ export function hasPermission(
   return reqList.some((perm) => userPermissions.includes(perm));
 }
 
-export function createRateLimiter(windowMs: number, maxRequests: number) {
+/**
+ * Rely on Express's configured `trust proxy` (req.ip) instead of parsing raw
+ * X-Forwarded-For headers directly, which would allow IP spoofing bypasses.
+ */
+export function getSafeClientIp(req: Request): string {
+  const raw = req.ip || req.socket?.remoteAddress || '127.0.0.1';
+  return String(raw).replace(/^::ffff:/, '').slice(0, 64);
+}
+
+export function createRateLimiter(windowMs: number, maxRequests: number, maxKeys = 5000) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
+
+  const prune = (now: number) => {
+    for (const [k, v] of buckets.entries()) {
+      if (v.resetAt <= now) buckets.delete(k);
+    }
+    if (buckets.size >= maxKeys) {
+      // Drop oldest entries to prevent unbounded memory growth
+      let removed = 0;
+      const toRemove = Math.max(1, Math.floor(maxKeys * 0.2));
+      for (const k of buckets.keys()) {
+        buckets.delete(k);
+        removed += 1;
+        if (removed >= toRemove) break;
+      }
+    }
+  };
 
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now();
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (buckets.size >= maxKeys) prune(now);
+    const ip = getSafeClientIp(req);
     const key = `${ip}:${req.path}`;
     const current = buckets.get(key);
 
@@ -116,7 +173,7 @@ export function createRateLimiter(windowMs: number, maxRequests: number) {
     }
 
     if (current.count >= maxRequests) {
-      const retryAfter = Math.ceil((current.resetAt - now) / 1000);
+      const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
       return res.status(429).json({
         error: 'Too many requests. Please wait a moment and try again.',
@@ -124,6 +181,40 @@ export function createRateLimiter(windowMs: number, maxRequests: number) {
     }
 
     current.count += 1;
+    return next();
+  };
+}
+
+export interface RateLimitStore {
+  consume: (bucketKey: string, windowMs: number, maxRequests: number, nowMs?: number) => {
+    allowed: boolean;
+    remaining: number;
+    retryAfterSec: number;
+  };
+}
+
+export function createPersistentRateLimiter(
+  store: RateLimitStore,
+  options: {
+    prefix: string;
+    windowMs: number;
+    maxRequests: number;
+    keyFn?: (req: Request) => string;
+    message?: string;
+  }
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const rawKey = options.keyFn ? options.keyFn(req) : `${getSafeClientIp(req)}:${req.baseUrl || ''}${req.path}`;
+    const bucketKey = `${options.prefix}:${rawKey}`.slice(0, 220);
+    const result = store.consume(bucketKey, options.windowMs, options.maxRequests);
+    res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, result.remaining)));
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(result.retryAfterSec));
+      return res.status(429).json({
+        error: options.message || 'Too many requests. Please wait a moment and try again.',
+      });
+    }
     return next();
   };
 }

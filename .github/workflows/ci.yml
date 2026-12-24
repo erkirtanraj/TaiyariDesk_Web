@@ -1,0 +1,40 @@
+name: TaiyariDesk CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feature/*]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Test, Audit & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run unit, engine, and security regression tests
+        run: npx tsx --test server/*.test.ts src/lib/i18n.test.ts
+
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+
+      - name: Production Vite build
+        run: npm run build

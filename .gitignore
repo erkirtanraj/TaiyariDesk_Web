@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/db-location.json
+data/public-uploads/
+private_storage/
+.playwright-cli/

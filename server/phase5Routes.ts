@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { getDb, logAudit } from './db.ts';
+import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
 import {
   ADMIN_AI_MODEL,
   draftCourseBlueprintWithAi,
@@ -27,7 +27,7 @@ import {
   resolveBearerUser,
   type AuthedRequest,
 } from './routes.ts';
-import { sanitizeSlug, sanitizeUrl } from './security.ts';
+import { createPersistentRateLimiter, sanitizeSlug, sanitizeUrl } from './security.ts';
 
 export const PUBLIC_UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'public-uploads', 'images');
 
@@ -270,19 +270,22 @@ export function createPhase5Router() {
     });
   });
 
-  // Rate-limited sliding window (max 6 AI quiz generations per 5 minutes per user)
-  const aiQuizRateMap = new Map<number, number[]>();
+  const aiQuizRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'ai_ca_quiz',
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 6,
+    keyFn: (req) => String((req as AuthedRequest).user?.id || req.ip || 'anon'),
+    message: 'Rate limit reached: please wait a couple of minutes before generating another AI quiz.',
+  });
+  const adminAiRateLimit = createPersistentRateLimiter(sqliteRateLimitStore, {
+    prefix: 'ai_admin_draft',
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 20,
+    keyFn: (req) => String((req as AuthedRequest).user?.id || req.ip || 'anon'),
+    message: 'AI drafting rate limit reached. Please wait a minute and retry.',
+  });
 
-  router.post('/student/current-affairs/ai-quiz-generate', requireAuth, async (req: AuthedRequest, res) => {
-    const userId = req.user!.id;
-    const now = Date.now();
-    const windowMs = 5 * 60 * 1000;
-    const recent = (aiQuizRateMap.get(userId) || []).filter((ts) => now - ts < windowMs);
-    if (recent.length >= 6) {
-      return res.status(429).json({
-        error: 'Rate limit reached: please wait a couple of minutes before generating another AI quiz.',
-      });
-    }
+  router.post('/student/current-affairs/ai-quiz-generate', requireAuth, aiQuizRateLimit, async (req: AuthedRequest, res) => {
 
     const db = getDb();
     const articleIdRaw = req.body?.article_id;
@@ -319,9 +322,6 @@ export function createPhase5Router() {
         error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to enable AI quiz generation.',
       });
     }
-
-    recent.push(now);
-    aiQuizRateMap.set(userId, recent);
 
     try {
       const questions = await generateCurrentAffairsQuizWithAi({
@@ -914,7 +914,7 @@ export function createPhase5Router() {
         ensurePublicUploadsDir();
         const storedName = sanitizeUploadedStorageName(fileName, detected.ext);
         const absTarget = path.resolve(PUBLIC_UPLOADS_DIR, storedName);
-        if (!absTarget.startsWith(PUBLIC_UPLOADS_DIR)) {
+        if (!absTarget.startsWith(PUBLIC_UPLOADS_DIR + path.sep)) {
           return res.status(400).json({ error: 'Invalid target file name.' });
         }
         fs.writeFileSync(absTarget, buffer);
@@ -960,7 +960,7 @@ export function createPhase5Router() {
         ensurePrivateVaultDirs();
         const storedName = sanitizeUploadedStorageName(fileName, detected.ext);
         const absTarget = path.resolve(PRIVATE_MATERIALS_DIR, storedName);
-        if (!absTarget.startsWith(PRIVATE_MATERIALS_DIR)) {
+        if (!absTarget.startsWith(PRIVATE_MATERIALS_DIR + path.sep)) {
           return res.status(400).json({ error: 'Invalid target file name.' });
         }
         fs.writeFileSync(absTarget, buffer);
@@ -997,7 +997,7 @@ export function createPhase5Router() {
     });
   });
 
-  router.post('/admin/ai/draft-questions', requirePermission(['questions.manage', 'dashboard.view']), async (req: AuthedRequest, res) => {
+  router.post('/admin/ai/draft-questions', requirePermission(['questions.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
     const topic = String(req.body?.topic || '').trim();
     const examName = String(req.body?.examName || 'SSC CGL').trim();
     const difficulty = String(req.body?.difficulty || 'Medium').trim();
@@ -1012,7 +1012,7 @@ export function createPhase5Router() {
     }
   });
 
-  router.post('/admin/ai/draft-course', requirePermission(['courses.manage', 'dashboard.view']), async (req: AuthedRequest, res) => {
+  router.post('/admin/ai/draft-course', requirePermission(['courses.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
     const title = String(req.body?.title || '').trim();
     const targetExam = String(req.body?.targetExam || 'SSC CGL').trim();
     const level = String(req.body?.level || 'Beginner').trim();
@@ -1027,7 +1027,7 @@ export function createPhase5Router() {
     }
   });
 
-  router.post('/admin/ai/draft-current-affairs', requirePermission(['cms.manage', 'dashboard.view']), async (req: AuthedRequest, res) => {
+  router.post('/admin/ai/draft-current-affairs', requirePermission(['cms.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
     const topic = String(req.body?.topic || '').trim();
     const category = String(req.body?.category || 'national').trim();
     if (topic.length < 3) return res.status(400).json({ error: 'Please provide a briefing topic (min 3 characters).' });

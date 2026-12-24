@@ -85,6 +85,95 @@ export function switchDatabasePath(requestedPath: string): { displayPath: string
   return { displayPath: relDisplay, resolvedPath: targetResolved };
 }
 
+let lastRateLimitPruneAt = 0;
+
+function ensureRateLimitAndPerfIndexes(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 1,
+      reset_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rate_limit_reset ON rate_limit_buckets(reset_at);
+  `);
+
+  const safeIndexSql = [
+    'CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup ON login_attempts(email, succeeded, attempted_at)',
+    'CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_test_attempts_user_test_status ON test_attempts(user_id, test_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_test_results_test_score ON test_results(test_id, final_score DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_test_results_user_created ON test_results(user_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_orders_status_created ON orders(status, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_orders_user_status ON orders(user_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items(product_type, product_id)',
+    'CREATE INDEX IF NOT EXISTS idx_entitlements_lookup ON user_product_entitlements(user_id, product_type, product_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_course_enrollments_course_status ON course_enrollments(course_id, status)',
+    'CREATE INDEX IF NOT EXISTS idx_community_doubts_status_created ON community_doubts(status, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_live_battle_reg_user ON live_battle_registrations(user_id, battle_id)',
+    'CREATE INDEX IF NOT EXISTS idx_flashcard_progress_user ON flashcard_progress(user_id, next_review_date)',
+  ];
+  for (const sql of safeIndexSql) {
+    try {
+      db.exec(sql);
+    } catch {
+      // Skip if an optional column/table doesn't exist in an older snapshot
+    }
+  }
+}
+
+export const sqliteRateLimitStore = {
+  consume(
+    bucketKey: string,
+    windowMs: number,
+    maxRequests: number,
+    nowMs = Date.now()
+  ): { allowed: boolean; remaining: number; retryAfterSec: number } {
+    const db = getDb();
+    // Periodically purge expired rate-limit buckets (every 5 minutes max)
+    if (nowMs - lastRateLimitPruneAt > 300_000) {
+      lastRateLimitPruneAt = nowMs;
+      try {
+        db.prepare('DELETE FROM rate_limit_buckets WHERE reset_at <= ?').run(nowMs);
+      } catch {
+        // non-fatal cleanup
+      }
+    }
+
+    const row = db
+      .prepare('SELECT count, reset_at FROM rate_limit_buckets WHERE bucket_key = ?')
+      .get(bucketKey) as { count: number; reset_at: number } | undefined;
+
+    if (!row || row.reset_at <= nowMs) {
+      const resetAt = nowMs + windowMs;
+      db.prepare(
+        `INSERT INTO rate_limit_buckets (bucket_key, count, reset_at)
+         VALUES (?, 1, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
+      ).run(bucketKey, resetAt);
+      return {
+        allowed: true,
+        remaining: Math.max(0, maxRequests - 1),
+        retryAfterSec: 0,
+      };
+    }
+
+    if (row.count >= maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSec: Math.max(1, Math.ceil((row.reset_at - nowMs) / 1000)),
+      };
+    }
+
+    db.prepare('UPDATE rate_limit_buckets SET count = count + 1 WHERE bucket_key = ?').run(bucketKey);
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - (row.count + 1)),
+      retryAfterSec: 0,
+    };
+  },
+};
+
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
   const { path: dbPath } = getActiveDatabasePathInfo();
@@ -92,6 +181,8 @@ export function getDb(): DatabaseSync {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA busy_timeout = 5000;');
   initializeSchema(db);
   seedDatabase(db);
   initializePhase2Schema(db);
@@ -106,6 +197,7 @@ export function getDb(): DatabaseSync {
   seedPhase6Database(db);
   initializePhase7Schema(db);
   seedPhase7Database(db);
+  ensureRateLimitAndPerfIndexes(db);
   dbInstance = db;
   return db;
 }
