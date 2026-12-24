@@ -2448,6 +2448,118 @@ export function createPhase4Router() {
 
   const requireFinanceAdmin = [requireAuth, requirePermission('payments.manage')];
 
+  // Instructor earnings are visible only to the authenticated instructor owning the ledger rows.
+  router.get('/instructor/earnings', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.roles.includes('instructor')) return res.status(403).json({ error: 'Instructor access required.' });
+    const db = getDb();
+    const rows = db.prepare(
+      `SELECT e.id, e.course_id, c.title_en AS course_title, e.order_id, e.gross_paise,
+              e.platform_fee_paise, e.net_earning_paise, e.revenue_share_bps, e.status,
+              e.available_at, e.created_at
+       FROM instructor_earnings e INNER JOIN courses c ON c.id = e.course_id
+       WHERE e.instructor_user_id = ? ORDER BY e.created_at DESC LIMIT 250`
+    ).all(user.id);
+    const totals = db.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status = 'pending' AND available_at <= datetime('now') THEN net_earning_paise ELSE 0 END), 0) AS available_paise,
+         COALESCE(SUM(CASE WHEN status = 'pending' AND available_at > datetime('now') THEN net_earning_paise ELSE 0 END), 0) AS pending_paise,
+         COALESCE(SUM(CASE WHEN status = 'requested' THEN net_earning_paise ELSE 0 END), 0) AS requested_paise,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN net_earning_paise ELSE 0 END), 0) AS paid_paise
+       FROM instructor_earnings WHERE instructor_user_id = ?`
+    ).get(user.id);
+    return res.json({ earnings: rows, summary: totals, payout_minimum_paise: Number(getSetting('instructor_payout_min_paise', '100000')) });
+  });
+
+  router.post('/instructor/payouts', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.roles.includes('instructor')) return res.status(403).json({ error: 'Instructor access required.' });
+    const db = getDb();
+    const minPaise = Math.max(1, Number(getSetting('instructor_payout_min_paise', '100000')) || 100000);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const available = (db.prepare(
+        `SELECT COALESCE(SUM(net_earning_paise), 0) AS total
+         FROM instructor_earnings WHERE instructor_user_id = ? AND status = 'pending'
+           AND available_at <= datetime('now')`
+      ).get(user.id) as { total: number }).total;
+      if (available < minPaise) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Available earnings have not reached the payout minimum.', available_paise: available, minimum_paise: minPaise });
+      }
+      const payout = db.prepare(
+        `INSERT INTO instructor_payouts (instructor_user_id, amount_paise, status)
+         VALUES (?, ?, 'requested')`
+      ).run(user.id, available);
+      const payoutId = Number(payout.lastInsertRowid);
+      db.prepare(
+        `INSERT INTO instructor_payout_items (payout_id, earning_id, amount_paise)
+         SELECT ?, id, net_earning_paise FROM instructor_earnings
+         WHERE instructor_user_id = ? AND status = 'pending' AND available_at <= datetime('now')`
+      ).run(payoutId, user.id);
+      db.prepare(
+        `UPDATE instructor_earnings SET status = 'requested', updated_at = datetime('now')
+         WHERE id IN (SELECT earning_id FROM instructor_payout_items WHERE payout_id = ?)`
+      ).run(payoutId);
+      logAudit(db, { actorUserId: user.id, actorEmail: user.email, action: 'instructor.payout.requested', entityType: 'instructor_payout', entityId: payoutId, details: `Requested payout of ${available} paise.`, ipAddress: getClientIp(req) });
+      db.exec('COMMIT');
+      return res.status(201).json({ id: payoutId, status: 'requested', amount_paise: available });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
+    }
+  });
+
+  router.get('/admin/instructor-payouts', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
+    const status = String(req.query.status || 'requested');
+    const allowed = ['requested', 'paid', 'rejected'];
+    if (!allowed.includes(status)) return res.status(400).json({ error: 'Invalid payout status filter.' });
+    const rows = getDb().prepare(
+      `SELECT p.*, u.name AS instructor_name, u.email AS instructor_email
+       FROM instructor_payouts p INNER JOIN users u ON u.id = p.instructor_user_id
+       WHERE p.status = ? ORDER BY p.requested_at ASC LIMIT 250`
+    ).all(status);
+    return res.json({ payouts: rows });
+  });
+
+  router.post('/admin/instructor-payouts/:id/mark-paid', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
+    const payoutId = Number(req.params.id);
+    const reference = String(req.body?.payout_reference || '').trim();
+    const method = String(req.body?.payment_method || '').trim();
+    if (!Number.isSafeInteger(payoutId) || payoutId <= 0) return res.status(400).json({ error: 'Invalid payout ID.' });
+    if (!reference || reference.length > 120) return res.status(400).json({ error: 'A valid bank/UPI transfer reference is required.' });
+    if (!['bank_transfer', 'upi', 'other'].includes(method)) return res.status(400).json({ error: 'Unsupported payout method.' });
+    const db = getDb();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const payout = db.prepare('SELECT * FROM instructor_payouts WHERE id = ?').get(payoutId) as { id: number; instructor_user_id: number; amount_paise: number; status: string } | undefined;
+      if (!payout) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'Payout request not found.' });
+      }
+      if (payout.status !== 'requested') {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Only requested payouts can be marked paid.', status: payout.status });
+      }
+      const itemTotal = (db.prepare('SELECT COALESCE(SUM(amount_paise), 0) AS total FROM instructor_payout_items WHERE payout_id = ?').get(payoutId) as { total: number }).total;
+      if (itemTotal !== payout.amount_paise || itemTotal <= 0) throw new Error('Payout ledger total does not match the payout amount.');
+      db.prepare(
+        `UPDATE instructor_payouts SET status = 'paid', payout_reference = ?, payment_method = ?,
+         processed_by = ?, processed_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'requested'`
+      ).run(reference, method, req.user!.id, payoutId);
+      db.prepare(
+        `UPDATE instructor_earnings SET status = 'paid', updated_at = datetime('now')
+         WHERE id IN (SELECT earning_id FROM instructor_payout_items WHERE payout_id = ?) AND status = 'requested'`
+      ).run(payoutId);
+      logAudit(db, { actorUserId: req.user!.id, actorEmail: req.user!.email, action: 'instructor.payout.marked_paid', entityType: 'instructor_payout', entityId: payoutId, details: `Payout paid via ${method}; reference ${reference}.`, ipAddress: getClientIp(req) });
+      db.exec('COMMIT');
+      return res.json({ id: payoutId, status: 'paid', amount_paise: payout.amount_paise, payout_reference: reference });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
+    }
+  });
+
   router.get('/admin/finance/overview', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
     const db = getDb();
     const dateFrom = String(req.query.date_from || '').trim();
