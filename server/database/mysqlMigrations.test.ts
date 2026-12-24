@@ -71,7 +71,10 @@ test('generated MySQL DDL removes SQLite-only syntax and uses InnoDB', () => {
 test('unique text columns are bounded and long text index columns use prefixes', () => {
   const ddl = MYSQL_SCHEMA_STATEMENTS.join('\n');
   assert.match(ddl, /\bslug\s+VARCHAR\(191\)/i);
-  assert.ok(MYSQL_INDEX_STATEMENTS.some(index => /\(191\)/.test(index.sql)));
+  const voteTable = MYSQL_SCHEMA_STATEMENTS.find(sql => sql.includes('`community_doubt_votes`')) || '';
+  assert.match(voteTable, /target_type VARCHAR\\(191\\) NOT NULL/);
+  assert.match(voteTable, /PRIMARY KEY \\(user_id, target_type, target_id\\)/);
+  assert.ok(MYSQL_INDEX_STATEMENTS.some(index => /\\(191\\)/.test(index.sql)));
   assert.ok(MYSQL_INDEX_STATEMENTS.every(index => !/LONGTEXT/.test(index.sql)));
 });
 
