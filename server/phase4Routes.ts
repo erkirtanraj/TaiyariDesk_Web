@@ -901,6 +901,7 @@ function settlePaidOrderTransactionally(params: {
       title_en: string;
       title_hi: string;
       final_paise: number;
+      taxable_paise: number;
       validity_days: number | null;
     }>;
 
@@ -910,6 +911,32 @@ function settlePaidOrderTransactionally(params: {
         : null;
 
       if (item.product_type === 'course') {
+        // Snapshot the instructor's revenue share exactly once at verified settlement.
+        const courseOwner = db
+          .prepare('SELECT instructor_user_id FROM courses WHERE id = ?')
+          .get(item.product_id) as { instructor_user_id: number | null } | undefined;
+        if (courseOwner?.instructor_user_id) {
+          const shareBpsRaw = Number(getSetting('instructor_revenue_share_bps', '7000'));
+          const shareBps = Number.isFinite(shareBpsRaw) ? Math.max(0, Math.min(10000, Math.floor(shareBpsRaw))) : 7000;
+          const grossPaise = Math.max(0, Math.round(Number(item.taxable_paise || item.final_paise || 0)));
+          const netPaise = Math.floor((grossPaise * shareBps) / 10000);
+          db.prepare(
+            `INSERT OR IGNORE INTO instructor_earnings
+             (instructor_user_id, course_id, order_id, order_item_id, student_user_id, gross_paise,
+              platform_fee_paise, net_earning_paise, revenue_share_bps, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+          ).run(
+            courseOwner.instructor_user_id,
+            item.product_id,
+            params.orderId,
+            item.id,
+            userId,
+            grossPaise,
+            grossPaise - netPaise,
+            netPaise,
+            shareBps
+          );
+        }
         enrollStudentInCourse({
           userId,
           courseId: item.product_id,
