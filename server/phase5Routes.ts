@@ -15,6 +15,7 @@ import {
   buildWeakTopicPlan,
   computeStudyStreak,
   detectMediaMagicBytes,
+  decodeBase64Upload,
   gradeCurrentAffairsQuiz,
   isGeminiKeyConfigured,
   sanitizeUploadedStorageName,
@@ -899,13 +900,13 @@ export function createPhase5Router() {
     requirePermission(['courses.manage', 'lms.instructor', 'cms.manage', 'academics.manage', 'questions.manage', 'dashboard.view']),
     (req: AuthedRequest, res) => {
       try {
-        const fileName = String(req.body?.fileName || 'image.png');
-        const rawBase64 = String(req.body?.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
-        if (!rawBase64) return res.status(400).json({ error: 'Image file data is required.' });
-        const buffer = Buffer.from(rawBase64, 'base64');
-        if (buffer.length > 5 * 1024 * 1024) {
-          return res.status(413).json({ error: 'Image must be 5 MB or smaller.' });
+        const fileName = String(req.body?.fileName || 'image.png').slice(0, 180);
+        const decoded = decodeBase64Upload(req.body?.dataBase64, 5 * 1024 * 1024);
+        if (!decoded.ok) {
+          const tooLarge = decoded.error.includes('exceeds');
+          return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Image must be 5 MB or smaller.' : decoded.error });
         }
+        const buffer = decoded.buffer;
         const detected = detectMediaMagicBytes(buffer, ['image']);
         if (!detected.ok || !detected.ext || !detected.mime) {
           return res.status(400).json({ error: detected.reason || 'Invalid image file.' });
@@ -917,7 +918,7 @@ export function createPhase5Router() {
         if (!absTarget.startsWith(PUBLIC_UPLOADS_DIR + path.sep)) {
           return res.status(400).json({ error: 'Invalid target file name.' });
         }
-        fs.writeFileSync(absTarget, buffer);
+        fs.writeFileSync(absTarget, buffer, { flag: 'wx', mode: 0o644 });
 
         const publicUrl = `/uploads/images/${storedName}`;
         const db = getDb();
@@ -935,7 +936,7 @@ export function createPhase5Router() {
           size_bytes: buffer.length,
         });
       } catch (err) {
-        return res.status(500).json({ error: err instanceof Error ? err.message : 'Image upload failed.' });
+        return res.status(500).json({ error: 'Image upload failed.' });
       }
     }
   );
@@ -945,13 +946,13 @@ export function createPhase5Router() {
     requirePermission(['courses.manage', 'lms.instructor', 'cms.manage', 'dashboard.view']),
     (req: AuthedRequest, res) => {
       try {
-        const fileName = String(req.body?.fileName || 'document.pdf');
-        const rawBase64 = String(req.body?.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
-        if (!rawBase64) return res.status(400).json({ error: 'PDF file data is required.' });
-        const buffer = Buffer.from(rawBase64, 'base64');
-        if (buffer.length > 12 * 1024 * 1024) {
-          return res.status(413).json({ error: 'PDF must be 12 MB or smaller.' });
+        const fileName = String(req.body?.fileName || 'document.pdf').slice(0, 180);
+        const decoded = decodeBase64Upload(req.body?.dataBase64, 12 * 1024 * 1024);
+        if (!decoded.ok) {
+          const tooLarge = decoded.error.includes('exceeds');
+          return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'PDF must be 12 MB or smaller.' : decoded.error });
         }
+        const buffer = decoded.buffer;
         const detected = detectMediaMagicBytes(buffer, ['pdf']);
         if (!detected.ok || !detected.ext || !detected.mime) {
           return res.status(400).json({ error: detected.reason || 'Invalid PDF file.' });
@@ -963,7 +964,7 @@ export function createPhase5Router() {
         if (!absTarget.startsWith(PRIVATE_MATERIALS_DIR + path.sep)) {
           return res.status(400).json({ error: 'Invalid target file name.' });
         }
-        fs.writeFileSync(absTarget, buffer);
+        fs.writeFileSync(absTarget, buffer, { flag: 'wx', mode: 0o600 });
 
         const db = getDb();
         const ins = db
@@ -981,7 +982,7 @@ export function createPhase5Router() {
           size_bytes: buffer.length,
         });
       } catch (err) {
-        return res.status(500).json({ error: err instanceof Error ? err.message : 'PDF upload failed.' });
+        return res.status(500).json({ error: 'PDF upload failed.' });
       }
     }
   );
