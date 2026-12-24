@@ -81,7 +81,14 @@ Consequently, swapping the connection implementation or changing an environment 
 - [x] Expand CI discovery to execute `server/database/*.test.ts` (these adapter/migration tests were not included by the previous test glob).
 - [ ] Convert production call sites in controlled batches; the Express runtime remains on its existing SQLite path until every call site is converted.
 
-**8D2+ route/service conversion (remaining)**
+**8D2 auth/session read path (in progress)**
+- [x] Add a shared async SQLite runtime adapter over the initialized connection; it refreshes automatically if the admin switches SQLite database paths.
+- [x] Convert bearer-session lookup, expiry cleanup, user/role/permission hydration, authentication middleware and permission-denial audit writes to async database calls.
+- [x] Convert logout session deletion and logout audit logging to the async adapter.
+- [x] Keep this batch transaction-free because legacy synchronous call sites still share the SQLite connection; do not use async adapter transactions until those call sites are migrated.
+- [ ] Convert login, registration, admin bootstrap, verification, password reset/change and account deletion flows with transaction-aware repository methods.
+
+**8D3+ route/service conversion (remaining)**
 - Inventory and convert every direct `DatabaseSync` import and every `getDb()` consumer.
 - Convert auth/session, rate limiting, audit logging, route modules, engines, payment/payout flows, CBT autosave/finalization, entitlements and leaderboard queries.
 - Replace SQLite-only SQL (`INSERT OR IGNORE`, `datetime()`, `MAX()`, `RANDOM()`, `PRAGMA`, `lastInsertRowid`) with explicit dialect-safe repository operations or carefully tested SQL variants.

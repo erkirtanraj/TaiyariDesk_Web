@@ -30,7 +30,7 @@ function createMutex() {
   };
 }
 
-export function createSqliteDatabase(connection: DatabaseSync): AsyncDatabase {
+export function createSqliteDatabase(connection: DatabaseSync, options: { closeConnection?: boolean } = {}): AsyncDatabase {
   const acquire = createMutex();
   let closed = false;
 
@@ -109,7 +109,7 @@ export function createSqliteDatabase(connection: DatabaseSync): AsyncDatabase {
       const release = await acquire();
       try {
         if (!closed) {
-          connection.close();
+          if (options.closeConnection !== false) connection.close();
           closed = true;
         }
       } finally {
