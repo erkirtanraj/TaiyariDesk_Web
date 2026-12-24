@@ -2489,10 +2489,28 @@ export function createPhase4Router() {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Available earnings have not reached the payout minimum.', available_paise: available, minimum_paise: minPaise });
       }
+      const profile = db.prepare('SELECT payout_method, payout_handle FROM instructor_payout_profiles WHERE user_id = ?').get(user.id) as { payout_method: string; payout_handle: string } | undefined;
+      const totals = db.prepare(
+        `SELECT COALESCE(SUM(gross_paise), 0) AS gross,
+                COALESCE(SUM(net_earning_paise), 0) AS net,
+                COALESCE(ROUND(SUM(net_earning_paise * revenue_share_bps) / NULLIF(SUM(net_earning_paise), 0) / 100), 70) AS share_percent
+         FROM instructor_earnings WHERE instructor_user_id = ? AND status = 'pending' AND available_at <= datetime('now')`
+      ).get(user.id) as { gross: number; net: number; share_percent: number };
       const payout = db.prepare(
-        `INSERT INTO instructor_payouts (instructor_user_id, amount_paise, status)
-         VALUES (?, ?, 'requested')`
-      ).run(user.id, available);
+        `INSERT INTO instructor_payouts
+         (instructor_user_id, period_label, gross_revenue_paise, net_revenue_paise, share_percent,
+          requested_paise, status, payout_method, payout_handle)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+      ).run(
+        user.id,
+        new Date().toISOString().slice(0, 7),
+        totals.gross,
+        totals.net,
+        totals.share_percent,
+        available,
+        profile?.payout_method || 'upi',
+        profile?.payout_handle || ''
+      );
       const payoutId = Number(payout.lastInsertRowid);
       db.prepare(
         `INSERT INTO instructor_payout_items (payout_id, earning_id, amount_paise)
@@ -2505,7 +2523,7 @@ export function createPhase4Router() {
       ).run(payoutId);
       logAudit(db, { actorUserId: user.id, actorEmail: user.email, action: 'instructor.payout.requested', entityType: 'instructor_payout', entityId: payoutId, details: `Requested payout of ${available} paise.`, ipAddress: getClientIp(req) });
       db.exec('COMMIT');
-      return res.status(201).json({ id: payoutId, status: 'requested', amount_paise: available });
+      return res.status(201).json({ id: payoutId, status: 'pending', amount_paise: available });
     } catch (err) {
       try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
       throw err;
@@ -2513,8 +2531,8 @@ export function createPhase4Router() {
   });
 
   router.get('/admin/instructor-payouts', ...requireFinanceAdmin, (req: AuthedRequest, res) => {
-    const status = String(req.query.status || 'requested');
-    const allowed = ['requested', 'paid', 'rejected'];
+    const status = String(req.query.status || 'pending');
+    const allowed = ['pending', 'approved', 'paid', 'rejected'];
     if (!allowed.includes(status)) return res.status(400).json({ error: 'Invalid payout status filter.' });
     const rows = getDb().prepare(
       `SELECT p.*, u.name AS instructor_name, u.email AS instructor_email
@@ -2534,14 +2552,14 @@ export function createPhase4Router() {
     const db = getDb();
     db.exec('BEGIN IMMEDIATE');
     try {
-      const payout = db.prepare('SELECT * FROM instructor_payouts WHERE id = ?').get(payoutId) as { id: number; instructor_user_id: number; amount_paise: number; status: string } | undefined;
+      const payout = db.prepare('SELECT * FROM instructor_payouts WHERE id = ?').get(payoutId) as { id: number; instructor_user_id: number; requested_paise: number; status: string } | undefined;
       if (!payout) {
         db.exec('ROLLBACK');
         return res.status(404).json({ error: 'Payout request not found.' });
       }
       const itemTotal = (db.prepare('SELECT COALESCE(SUM(amount_paise), 0) AS total FROM instructor_payout_items WHERE payout_id = ?').get(payoutId) as { total: number }).total;
       const settlementCheck = validatePayoutSettlement({
-        payoutAmountPaise: payout.amount_paise,
+        payoutAmountPaise: payout.requested_paise,
         ledgerAmountPaise: itemTotal,
         status: payout.status,
         reference,
@@ -2551,16 +2569,16 @@ export function createPhase4Router() {
         return res.status(409).json({ error: settlementCheck.reason, status: payout.status });
       }
       db.prepare(
-        `UPDATE instructor_payouts SET status = 'paid', payout_reference = ?, payment_method = ?,
-         processed_by = ?, processed_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'requested'`
-      ).run(reference, method, req.user!.id, payoutId);
+        `UPDATE instructor_payouts SET status = 'paid', reference_note = ?,
+         processed_by = ?, paid_at = datetime('now') WHERE id = ? AND status IN ('pending', 'approved')`
+      ).run(`${method}: ${reference}`, req.user!.id, payoutId);
       db.prepare(
         `UPDATE instructor_earnings SET status = 'paid', updated_at = datetime('now')
          WHERE id IN (SELECT earning_id FROM instructor_payout_items WHERE payout_id = ?) AND status = 'requested'`
       ).run(payoutId);
       logAudit(db, { actorUserId: req.user!.id, actorEmail: req.user!.email, action: 'instructor.payout.marked_paid', entityType: 'instructor_payout', entityId: payoutId, details: `Payout paid via ${method}; reference ${reference}.`, ipAddress: getClientIp(req) });
       db.exec('COMMIT');
-      return res.json({ id: payoutId, status: 'paid', amount_paise: payout.amount_paise, payout_reference: reference });
+      return res.json({ id: payoutId, status: 'paid', amount_paise: payout.requested_paise, payout_reference: reference });
     } catch (err) {
       try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
       throw err;
