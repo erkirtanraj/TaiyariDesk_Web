@@ -122,6 +122,36 @@ export function buildWeakTopicPlan(
   });
 }
 
+
+export type Base64DecodeResult =
+  | { ok: true; buffer: Buffer }
+  | { ok: false; error: string };
+
+/** Strictly decode a base64 or base64 data-URL payload before allocating file buffers. */
+export function decodeBase64Upload(raw: unknown, maxSizeBytes: number): Base64DecodeResult {
+  if (typeof raw !== 'string' || !Number.isSafeInteger(maxSizeBytes) || maxSizeBytes <= 0) {
+    return { ok: false, error: 'Invalid upload payload.' };
+  }
+  const value = raw.trim();
+  if (!value) return { ok: false, error: 'File data is required.' };
+  const dataUrl = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/i.exec(value);
+  const encoded = dataUrl ? value.slice(dataUrl[0].length) : value;
+  if (!encoded || encoded.length > Math.ceil(maxSizeBytes * 4 / 3) + 8) {
+    return { ok: false, error: 'File exceeds the allowed size.' };
+  }
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    return { ok: false, error: 'File data is not valid base64.' };
+  }
+  const buffer = Buffer.from(encoded, 'base64');
+  const canonical = buffer.toString('base64');
+  if (canonical.replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
+    return { ok: false, error: 'File data is not valid base64.' };
+  }
+  if (buffer.length === 0) return { ok: false, error: 'File is empty.' };
+  if (buffer.length > maxSizeBytes) return { ok: false, error: 'File exceeds the allowed size.' };
+  return { ok: true, buffer };
+}
+
 export interface DetectedMedia {
   ok: boolean;
   kind?: 'image' | 'pdf';
