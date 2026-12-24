@@ -175,6 +175,7 @@ export function evaluateLessonCompletion(params: {
   assignmentSubmitted: boolean;
   testPassed: boolean;
   previouslyCompleted?: boolean;
+  previousCompletionPercent?: number;
 }): { completionPercent: number; completed: boolean } {
   if (params.previouslyCompleted) return { completionPercent: 100, completed: true };
 
@@ -193,8 +194,9 @@ export function evaluateLessonCompletion(params: {
       return { completionPercent: params.testPassed ? 100 : 0, completed: params.testPassed };
     case 'view_or_complete':
     default: {
-      const completed = params.markCompleted || positionPercent >= 95;
-      return { completionPercent: completed ? 100 : positionPercent, completed };
+      const effectivePercent = Math.max(0, Math.min(100, Number.isFinite(params.previousCompletionPercent) ? Number(params.previousCompletionPercent) : 0), positionPercent);
+      const completed = params.markCompleted || effectivePercent >= 95;
+      return { completionPercent: completed ? 100 : effectivePercent, completed };
     }
   }
 }
