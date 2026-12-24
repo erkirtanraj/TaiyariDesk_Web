@@ -18,6 +18,7 @@ export function initializePhase7Schema(db: DatabaseSync): void {
       difficulty TEXT NOT NULL DEFAULT 'Medium',
       prize_xp INTEGER NOT NULL DEFAULT 150,
       estimated_participants INTEGER NOT NULL DEFAULT 240,
+      max_participants INTEGER NOT NULL DEFAULT 500,
       starts_at TEXT NOT NULL,
       ends_at TEXT NOT NULL,
       is_featured INTEGER NOT NULL DEFAULT 0,
@@ -74,6 +75,12 @@ export function initializePhase7Schema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_instructor_payouts_user ON instructor_payouts(instructor_user_id, status, requested_at DESC);
   `);
+
+  // Backward-compatible additive migration for databases created before arena capacity controls.
+  const battleColumns = db.prepare('PRAGMA table_info(live_battles)').all() as Array<{ name: string }>;
+  if (!battleColumns.some((column) => column.name === 'max_participants')) {
+    db.exec('ALTER TABLE live_battles ADD COLUMN max_participants INTEGER NOT NULL DEFAULT 500');
+  }
 }
 
 function isoHoursFromNow(hours: number): string {
