@@ -1784,23 +1784,26 @@ export function createPhase4Router() {
     }
   });
 
-  router.post('/checkout/verify-payment', requireAuth, (req: AuthedRequest, res) => {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, amount_paise, method } = req.body || {};
+  router.post('/checkout/verify-payment', requireAuth, async (req: AuthedRequest, res) => {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, method } = req.body || {};
     const gw = getGatewayRuntimeConfig();
+    const orderId = String(razorpay_order_id || '');
+    const paymentId = String(razorpay_payment_id || '');
+    const signature = String(razorpay_signature || '');
 
     const db = getDb();
     const order = db
       .prepare('SELECT * FROM orders WHERE gateway_order_id = ? AND user_id = ?')
-      .get(String(razorpay_order_id || ''), req.user!.id) as Record<string, unknown> | undefined;
+      .get(orderId, req.user!.id) as Record<string, unknown> | undefined;
 
     if (!order) {
       return res.status(404).json({ error: 'Matching checkout order not found for this account.' });
     }
 
     const sigOk = verifyRazorpayPaymentSignature({
-      razorpayOrderId: String(razorpay_order_id || ''),
-      razorpayPaymentId: String(razorpay_payment_id || ''),
-      signature: String(razorpay_signature || ''),
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+      signature,
       keySecret: gw.effectiveKeySecret,
     });
 
@@ -1812,8 +1815,43 @@ export function createPhase4Router() {
       return res.status(400).json({ error: 'Payment signature verification failed. Entitlements were not unlocked.' });
     }
 
-    const reportedAmount =
-      amount_paise !== undefined && amount_paise !== null ? Number(amount_paise) : Number(order.final_paise);
+    // The checkout browser is not an authority for payment amount or capture state.
+    // Verify the payment directly with Razorpay before granting any entitlement.
+    let reportedAmount = Number(order.final_paise);
+    let verifiedMethod = String(method || 'upi');
+    if (gw.hasRealKeys) {
+      try {
+        const gatewayResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${gw.keyId}:${gw.effectiveKeySecret}`).toString('base64')}`,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!gatewayResponse.ok) {
+          return res.status(502).json({ error: 'Unable to verify payment with Razorpay. Please retry shortly.' });
+        }
+        const gatewayPayment = await gatewayResponse.json() as {
+          id?: string; order_id?: string; amount?: number; currency?: string; status?: string; method?: string;
+        };
+        if (
+          gatewayPayment.id !== paymentId ||
+          gatewayPayment.order_id !== orderId ||
+          gatewayPayment.status !== 'captured' ||
+          gatewayPayment.currency !== 'INR' ||
+          !Number.isSafeInteger(gatewayPayment.amount)
+        ) {
+          return res.status(400).json({ error: 'Razorpay payment is not captured or does not match this order.' });
+        }
+        reportedAmount = Number(gatewayPayment.amount);
+        verifiedMethod = String(gatewayPayment.method || verifiedMethod);
+      } catch {
+        return res.status(502).json({ error: 'Razorpay verification is temporarily unavailable. Please retry shortly.' });
+      }
+    } else {
+      return res.status(503).json({ error: 'A configured Razorpay gateway is required to verify checkout payments.' });
+    }
 
     if (!verifyPaymentAmountPaise(Number(order.final_paise), reportedAmount)) {
       db.prepare(
@@ -1823,18 +1861,18 @@ export function createPhase4Router() {
         Number(order.id),
         String(order.status),
         String(order.status),
-        JSON.stringify({ expected: Number(order.final_paise), reported: reportedAmount })
+        JSON.stringify({ expected: Number(order.final_paise), reported: reportedAmount, source: 'razorpay_api' })
       );
-      return res.status(400).json({ error: 'Payment amount mismatch detected against server order total.' });
+      return res.status(400).json({ error: 'Payment amount mismatch detected against Razorpay payment details.' });
     }
 
     try {
       const settled = settlePaidOrderTransactionally({
         orderId: Number(order.id),
-        gatewayPaymentId: String(razorpay_payment_id),
-        gatewaySignature: String(razorpay_signature),
+        gatewayPaymentId: paymentId,
+        gatewaySignature: signature,
         reportedAmountPaise: reportedAmount,
-        method: String(method || 'upi'),
+        method: verifiedMethod,
         verifiedVia: 'checkout_signature',
         ipAddress: getClientIp(req),
       });
@@ -2014,14 +2052,23 @@ export function createPhase4Router() {
     const existingEvt = db
       .prepare('SELECT id, processed FROM payment_webhook_events WHERE gateway_event_id = ?')
       .get(eventId) as { id: number; processed: number } | undefined;
-    if (existingEvt) {
+    if (existingEvt?.processed === 1) {
       return res.status(200).json({ received: true, duplicate: true, eventId });
     }
 
-    db.prepare(
-      `INSERT INTO payment_webhook_events (gateway, gateway_event_id, event_type, signature_valid, payload_hash, processed)
-       VALUES ('razorpay', ?, ?, 1, ?, 0)`
-    ).run(eventId, eventType, payloadHash);
+    // A previously received but unprocessed event is a retry, not a completed duplicate.
+    if (!existingEvt) {
+      db.prepare(
+        `INSERT INTO payment_webhook_events (gateway, gateway_event_id, event_type, signature_valid, payload_hash, processed)
+         VALUES ('razorpay', ?, ?, 1, ?, 0)`
+      ).run(eventId, eventType, payloadHash);
+    } else {
+      db.prepare(
+        `UPDATE payment_webhook_events
+         SET event_type = ?, payload_hash = ?, processing_result = NULL
+         WHERE gateway_event_id = ? AND processed = 0`
+      ).run(eventType, payloadHash, eventId);
+    }
 
     let resultSummary = 'ignored';
     try {
@@ -2065,7 +2112,7 @@ export function createPhase4Router() {
       db.prepare(
         "UPDATE payment_webhook_events SET processed = 0, processing_result = ? WHERE gateway_event_id = ?"
       ).run(err instanceof Error ? err.message : 'processing_error', eventId);
-      return res.status(400).json({ error: err instanceof Error ? err.message : 'Webhook processing failed.' });
+      return res.status(500).json({ error: 'Webhook processing failed; gateway retry is required.' });
     }
   });
 
