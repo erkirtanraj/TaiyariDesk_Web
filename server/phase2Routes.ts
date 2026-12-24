@@ -111,7 +111,7 @@ export async function finalizeAttemptSubmission(
     ))[0];
     if (!testRow) throw new Error('Test configuration not found.');
 
-    const questions = await transaction.query<ScorableQuestion>(
+    const questions = await transaction.query<Record<string, unknown>>(
       `SELECT q.id, q.question_type, q.correct_answer, q.marks, q.negative_marks,
               q.subject_id, s.name_en as subject_name_en, s.name_hi as subject_name_hi,
               tq.section_id, COALESCE(ts.name_en, 'General') as section_name_en
@@ -123,12 +123,14 @@ export async function finalizeAttemptSubmission(
        ORDER BY tq.sort_order ASC`,
       [attempt.test_id]
     );
-    const answers = await transaction.query<SubmittedAnswer>(
+    const answers = await transaction.query<Record<string, unknown>>(
       'SELECT question_id, selected_answer, time_spent_seconds FROM test_attempt_answers WHERE attempt_id = ?',
       [attemptId]
     );
     const evaluation = evaluateAttempt({
-      questions, answers, passingMarks: testRow.passing_marks,
+      questions: questions as unknown as ScorableQuestion[],
+      answers: answers as unknown as SubmittedAnswer[],
+      passingMarks: testRow.passing_marks,
       negativeMarkingEnabled: Boolean(testRow.negative_marking),
     });
 
@@ -804,7 +806,7 @@ export function createPhase2Router() {
 
     if (attempt.status === 'in_progress') {
       if (isAttemptExpired(String(attempt.server_deadline_at))) {
-        finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+        await finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
       } else {
         return res.status(400).json({ error: 'Result is not available until the examination is submitted.' });
       }
