@@ -1,0 +1,130 @@
+# Phase 8A — MySQL Migration Architecture Baseline
+
+## Status and scope
+
+This document records the first implementation gate for Phase 8. It is an architecture and compatibility baseline, **not a completed MySQL migration**. The application continues to use SQLite by default. No production database, credentials, records, or deployment settings are changed by this phase.
+
+## Verified current-state findings
+
+The repository's root runtime is an Express + TypeScript application:
+
+- `server.ts` imports and calls `getDb()` during startup, then mounts the Phase 1–7 routers.
+- `server/db.ts` imports Node's synchronous `DatabaseSync` from `node:sqlite`.
+- `getDb()` opens a single process-local SQLite connection, configures WAL/PRAGMA settings, and runs the base schema plus Phase 2–7 schema initialization and seed functions.
+- The schema initializers in `server/phase2Db.ts` through `server/phase7Db.ts` are typed against `DatabaseSync`.
+- SQL is embedded in application schema initializer functions. The base schema and later phase schemas use SQLite constructs including `INTEGER PRIMARY KEY AUTOINCREMENT` and `datetime('now')`.
+- Phase 7's runtime indexes and rate-limit store are also created and queried directly through the SQLite connection.
+- The package manifest currently has no MySQL driver dependency and the root CI workflow does not start a MySQL service.
+- The repository also contains separate Laravel/MySQL deliverables. Those deliverables are not the runtime database layer used by the root Express application and must not be treated as proof of parity.
+
+## Critical compatibility finding
+
+The existing application is built around a synchronous SQLite API (`db.exec`, `db.prepare(...).get/all/run`, SQLite result metadata and `DatabaseSync` transaction semantics). A production MySQL driver such as `mysql2/promise` is asynchronous and has different connection, result, generated-ID, placeholder, upsert, DDL and transaction behaviour.
+
+Consequently, swapping the connection implementation or changing an environment variable is not a safe migration. A complete migration requires an explicit asynchronous repository boundary and conversion of every call site, or a separately maintained compatibility layer whose concurrency and transaction behaviour is proven. A synchronous MySQL shim is not an acceptable shortcut.
+
+## Target production database contract
+
+- MySQL 8.0+ with InnoDB for all transactional application tables.
+- `utf8mb4` and an explicitly selected collation; do not depend on server defaults.
+- Strict SQL mode enabled; UTC connection/session timezone.
+- Foreign keys and unique constraints retained for ownership, idempotency, financial and CBT invariants.
+- Parameterized queries only; no string interpolation for user-controlled values.
+- A bounded connection pool with explicit acquire/connect/query timeouts and graceful shutdown.
+- Short transactions; never hold a database transaction open across a payment-provider, email, AI, object-storage or other network call.
+- Database health/readiness checks must distinguish liveness from database readiness.
+- Secrets supplied only through deployment environment/secret management; never committed.
+
+## Required implementation sequence
+
+### 8A — Architecture and compatibility baseline (this document)
+
+- Record the current runtime boundary and migration hazards.
+- Preserve SQLite as the default local/test adapter.
+- Define the target MySQL contract and staged acceptance gates.
+- Do not claim MySQL runtime support yet.
+
+### 8B — Async database boundary and connection lifecycle
+
+- Introduce typed interfaces for query execution, transactions, health checks and shutdown.
+- Add a SQLite implementation first, preserving existing behaviour while route/service code is moved behind the boundary.
+- Add a MySQL 8 implementation using a supported async driver and a bounded pool.
+- Make database selection explicit (`DB_DIALECT=sqlite|mysql`); fail closed for incomplete MySQL configuration. Never silently fall back from requested MySQL to SQLite.
+- Ensure transaction callbacks use one pinned connection and rollback on every failure path.
+- Add tests for pool limits, acquisition timeout, transaction rollback, shutdown and connection errors.
+
+### 8C — Schema migrations and data contract
+
+- Move schema changes out of startup seeding and into ordered, versioned migrations.
+- Create canonical MySQL migrations for every Phase 1–7 table, foreign key, unique constraint and index.
+- Convert SQLite-specific DDL and SQL deliberately, including generated IDs, booleans, date/time defaults, upserts, conflict handling, JSON/text fields and metadata inspection.
+- Keep reference/catalogue seeding separate, deterministic and safe to rerun.
+- Add schema-parity checks and migration up/down or forward-recovery documentation. Destructive down migrations must not be used for production rollback.
+
+### 8D — Application query and transaction conversion
+
+- Inventory and convert every direct `DatabaseSync` import and every `getDb()` consumer.
+- Convert routes, engines, services, rate limiting, authentication/session logic, CBT autosave/finalization, payments, payouts, entitlements and leaderboard queries.
+- Preserve atomicity and idempotency for payment settlement, webhook processing, test submission, answer autosave and payout processing.
+- Use explicit row mapping and typed result contracts; do not leak driver-specific row shapes into business logic.
+
+### 8E — MySQL integration and operational readiness
+
+- Run CI against both SQLite and a pinned MySQL 8 service/container.
+- Exercise all tests and API flows against MySQL, including concurrency and rollback tests.
+- Validate query plans with `EXPLAIN ANALYZE` on representative synthetic data.
+- Test backup restore, point-in-time recovery, migration rehearsal, monitoring and alerting.
+- Publish measured concurrency/latency results before making any capacity claim.
+
+### 8F — Controlled data migration and cutover (separate approval required)
+
+- Take and verify a consistent source backup.
+- Migrate an anonymized production-sized snapshot first.
+- Reconcile per-table row counts, foreign keys, users, attempts/results, order totals, refunds, payouts, coupons and entitlements.
+- Run read-only shadow comparison; do not dual-write without a separately designed consistency protocol.
+- Prepare a timed cutover, rollback decision point and post-cutover reconciliation.
+- Production migration and deployment require explicit owner approval and are outside this PR.
+
+## SQLite-to-MySQL conversion checklist
+
+The code audit and migration implementation must explicitly address:
+
+| SQLite behaviour / pattern | Required MySQL treatment |
+|---|---|
+| `INTEGER PRIMARY KEY AUTOINCREMENT` | `BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY` where IDs may grow; preserve FK type/sign |
+| `datetime('now')` | Explicit UTC timestamp strategy; use `CURRENT_TIMESTAMP` with compatible column types |
+| `PRAGMA` and `PRAGMA table_info` | Remove from application abstraction; use migrations/information_schema |
+| `INSERT OR IGNORE` | Use deliberate `INSERT ... ON DUPLICATE KEY` or conflict-aware handling; never hide unrelated constraint failures |
+| `ON CONFLICT ... excluded` | Translate to MySQL upsert syntax and verify affected-row semantics |
+| `? ` placeholders | Driver parameter binding with consistent positional or named placeholders |
+| `lastInsertRowid` / SQLite run metadata | Use MySQL insert result metadata on the same connection; validate safe integer range |
+| `BEGIN IMMEDIATE` | Explicit transaction/locking strategy using InnoDB row locks and suitable isolation |
+| SQLite booleans stored as integers | Consistent `TINYINT(1)` mapping and explicit application conversion |
+| JSON stored in TEXT | Choose native JSON or text intentionally; validate compatibility and indexing needs |
+| SQLite permissive grouping/collation | Strict SQL mode and explicit collation; fix non-portable grouping and comparison assumptions |
+
+This table is a migration checklist, not a claim that every occurrence has already been converted.
+
+## Security and operational guardrails
+
+- Never commit production credentials, connection strings, database dumps, or student/payment personal data.
+- Do not expose database hostnames, SQL errors, credentials or stack traces in API responses.
+- Use a least-privilege database account; schema migration credentials must be separate from the runtime account.
+- Require TLS for remote database connections and verify certificates.
+- Keep public uploads and private course/assignment files outside the database; use private object storage or protected filesystem storage with authorization checks.
+- Use encrypted backups, retention controls and restore drills.
+- Do not run load tests against production or use real payment flows in test environments.
+
+## Completion criteria
+
+Phase 8 is complete only when:
+
+1. No production route/service depends directly on `DatabaseSync` or SQLite-only SQL.
+2. All Phase 1–7 tables and constraints have versioned MySQL migrations.
+3. The full automated test suite and critical concurrency tests pass against MySQL 8.
+4. Payment, CBT, entitlement, payout and rate-limit invariants are verified under concurrent requests.
+5. Backup/restore and migration rehearsal are documented and tested.
+6. Staging load tests report p50/p95/p99 latency, throughput, errors, pool saturation and database resource usage.
+7. The owner approves the production migration and deployment plan separately.
+
+Until those gates are met, the supported root runtime remains SQLite and the 500,000-student target is not a certified capacity claim.
