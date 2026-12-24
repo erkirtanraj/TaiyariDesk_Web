@@ -999,10 +999,10 @@ export function createPhase5Router() {
   });
 
   router.post('/admin/ai/draft-questions', requirePermission(['questions.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
-    const topic = String(req.body?.topic || '').trim();
-    const examName = String(req.body?.examName || 'SSC CGL').trim();
-    const difficulty = String(req.body?.difficulty || 'Medium').trim();
-    const count = Math.max(1, Math.min(5, Number(req.body?.count) || 3));
+    const topic = String(req.body?.topic || '').trim().slice(0, 240);
+    const examName = String(req.body?.examName || 'SSC CGL').trim().slice(0, 100);
+    const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(req.body?.difficulty)) ? String(req.body.difficulty) : 'Medium';
+    const count = Math.max(1, Math.min(5, Math.round(Number(req.body?.count) || 3)));
     if (topic.length < 3) return res.status(400).json({ error: 'Please provide a topic (min 3 characters).' });
     try {
       const questions = await draftQuestionsWithAi({ topic, examName, difficulty, count });
@@ -1014,10 +1014,10 @@ export function createPhase5Router() {
   });
 
   router.post('/admin/ai/draft-course', requirePermission(['courses.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
-    const title = String(req.body?.title || '').trim();
-    const targetExam = String(req.body?.targetExam || 'SSC CGL').trim();
-    const level = String(req.body?.level || 'Beginner').trim();
-    const moduleCount = Math.max(2, Math.min(5, Number(req.body?.moduleCount) || 3));
+    const title = String(req.body?.title || '').trim().slice(0, 180);
+    const targetExam = String(req.body?.targetExam || 'SSC CGL').trim().slice(0, 100);
+    const level = String(req.body?.level || 'Beginner').trim().slice(0, 40);
+    const moduleCount = Math.max(2, Math.min(5, Math.round(Number(req.body?.moduleCount) || 3)));
     if (title.length < 3) return res.status(400).json({ error: 'Please provide a course title (min 3 characters).' });
     try {
       const course = await draftCourseBlueprintWithAi({ title, targetExam, level, moduleCount });
@@ -1029,8 +1029,8 @@ export function createPhase5Router() {
   });
 
   router.post('/admin/ai/draft-current-affairs', requirePermission(['cms.manage', 'dashboard.view']), adminAiRateLimit, async (req: AuthedRequest, res) => {
-    const topic = String(req.body?.topic || '').trim();
-    const category = String(req.body?.category || 'national').trim();
+    const topic = String(req.body?.topic || '').trim().slice(0, 240);
+    const category = String(req.body?.category || 'national').trim().slice(0, 40);
     if (topic.length < 3) return res.status(400).json({ error: 'Please provide a briefing topic (min 3 characters).' });
     try {
       const draft = await draftCurrentAffairsWithAi({ topic, category });
