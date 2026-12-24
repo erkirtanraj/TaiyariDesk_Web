@@ -557,6 +557,8 @@ export function seedPhase4Database(db: DatabaseSync): void {
     ['referral_reward_type', 'coupon', 'referrals'],
     ['referral_reward_paise', '10000', 'referrals'],
     ['refund_window_days', '7', 'payments'],
+    ['instructor_revenue_share_bps', '7000', 'instructors'],
+    ['instructor_payout_min_paise', '100000', 'instructors'],
   ];
   for (const s of phase4Settings) insertSetting.run(...s);
 
