@@ -39,4 +39,5 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
 - **Phase 8B:** async database contracts and a bounded MySQL 8 pool/transaction foundation added under `server/database/`.
 - **Phase 8C:** schema-only migration for 116 Phase 1–7 tables, 1,095 columns and 67 indexes, migration history, column-level parity verifier and `npm run db:migrate:mysql` command. See `docs/MYSQL_MIGRATION_PHASE8.md`.
 - **Phase 8D1:** async SQLite adapter, serialized transaction support, explicit dialect factory and adapter regression tests added; CI now runs database adapter/migration tests too.
+- **Phase 8D2:** bearer-session resolution, RBAC hydration/middleware, permission-denial audit writes and logout converted to async SQLite adapter calls. This batch avoids transactions while legacy synchronous routes share the connection.
 - **Current status:** Phase 8D route/service conversion is still outstanding. Express production routes continue using synchronous SQLite `getDb()`. Do not set `DB_DIALECT=mysql` or run schema migrations against production. MySQL integration tests, cutover and 500k capacity certification remain outstanding.
