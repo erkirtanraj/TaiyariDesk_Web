@@ -236,6 +236,65 @@ test('Phase 5 API: current affairs quiz & streak, error notebook & bookmarks, li
   });
   assert.equal(aiDraftMissing.status, 503);
   assert.match(aiDraftMissing.data.error, /GEMINI_API_KEY/i);
+
+  // 7. Student AI Current Affairs Quiz Generator: auth, validation, article context, honest missing-key 503, streak completion
+  const aiCaUnauth = await reqJson('/api/student/current-affairs/ai-quiz-generate', {
+    method: 'POST',
+    body: { topic: 'Union Budget 2026' },
+  });
+  assert.equal(aiCaUnauth.status, 401);
+
+  const aiCaBadReq = await reqJson('/api/student/current-affairs/ai-quiz-generate', {
+    method: 'POST',
+    token: studentToken,
+    body: { topic: 'ab' },
+  });
+  assert.equal(aiCaBadReq.status, 400);
+
+  const aiCaNotFound = await reqJson('/api/student/current-affairs/ai-quiz-generate', {
+    method: 'POST',
+    token: studentToken,
+    body: { article_id: 999999 },
+  });
+  assert.equal(aiCaNotFound.status, 404);
+
+  const aiCaMissingKey = await reqJson<{ error: string }>('/api/student/current-affairs/ai-quiz-generate', {
+    method: 'POST',
+    token: studentToken,
+    body: { topic: 'India Digital Public Infrastructure 2026', category: 'science', count: 3, difficulty: 'Medium' },
+  });
+  assert.equal(aiCaMissingKey.status, 503);
+  assert.match(aiCaMissingKey.data.error, /GEMINI_API_KEY/i);
+
+  const aiCaArticleMissingKey = await reqJson<{ error: string }>('/api/student/current-affairs/ai-quiz-generate', {
+    method: 'POST',
+    token: studentToken,
+    body: { article_id: firstArticle.id, count: 3 },
+  });
+  assert.equal(aiCaArticleMissingKey.status, 503);
+  assert.match(aiCaArticleMissingKey.data.error, /GEMINI_API_KEY/i);
+
+  const prevQuizzes = retHub.data.today.quizzes_completed;
+  const aiCaComplete = await reqJson<{ ok: boolean; recordedMinutes: number; recordedQuestions: number }>(
+    '/api/student/current-affairs/ai-quiz-complete',
+    {
+      method: 'POST',
+      token: studentToken,
+      body: { questionCount: 3 },
+    }
+  );
+  assert.equal(aiCaComplete.status, 200);
+  assert.equal(aiCaComplete.data.ok, true);
+  assert.equal(aiCaComplete.data.recordedMinutes, 6);
+  assert.equal(aiCaComplete.data.recordedQuestions, 3);
+
+  const retHubAfter = await reqJson<{ today: { quizzes_completed: number; questions_practiced: number } }>(
+    '/api/student/retention-hub',
+    { token: studentToken }
+  );
+  assert.equal(retHubAfter.status, 200);
+  assert.equal(retHubAfter.data.today.quizzes_completed, prevQuizzes + 1);
+  assert.ok(retHubAfter.data.today.questions_practiced >= 3);
 });
 
 test.after(() => {

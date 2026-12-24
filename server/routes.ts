@@ -7,6 +7,7 @@ import {
   logAudit,
   switchDatabasePath,
 } from './db.ts';
+import { fireAndForgetSmtpEmail } from './smtpService.ts';
 import {
   createRateLimiter,
   generateOpaqueToken,
@@ -660,6 +661,14 @@ export function createApiRouter() {
       });
       if (!isMailConfigured()) {
         previewResetToken = rawToken;
+      } else {
+        fireAndForgetSmtpEmail({
+          to: cleanEmail,
+          category: 'password_reset',
+          subject: 'TaiyariDesk Password Reset Code',
+          text: `Your TaiyariDesk password reset code is: ${rawToken}\n\nThis code expires in 60 minutes.`,
+          html: `<p>Your TaiyariDesk password reset code is:</p><p style="font-size:18px;font-weight:700;letter-spacing:1px;color:#1d4ed8;">${rawToken}</p><p>This code expires in 60 minutes. If you did not request this, you can safely ignore this email.</p>`,
+        });
       }
     }
 

@@ -9,6 +9,8 @@ import { createPhase2Router } from './server/phase2Routes.ts';
 import { createPhase3Router } from './server/phase3Routes.ts';
 import { createPhase4Router } from './server/phase4Routes.ts';
 import { PUBLIC_UPLOADS_DIR, createPhase5Router, ensurePublicUploadsDir } from './server/phase5Routes.ts';
+import { createPhase6Router } from './server/phase6Routes.ts';
+import { createPhase7Router } from './server/phase7Routes.ts';
 
 async function startServer() {
   // Initialize SQLite database & seed Phase 1 + Phase 2 + Phase 3 + Phase 4 data
@@ -39,6 +41,8 @@ async function startServer() {
   app.use('/api', createPhase3Router());
   app.use('/api', createPhase4Router());
   app.use('/api', createPhase5Router());
+  app.use('/api', createPhase6Router());
+  app.use('/api', createPhase7Router());
 
   app.get('/robots.txt', (_req, res) => {
     const base = (process.env.APP_URL || 'https://taiyaridesk.in').replace(/\/+$/, '');

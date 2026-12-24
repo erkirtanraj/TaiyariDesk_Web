@@ -17,10 +17,12 @@ import {
   Upload,
   Users,
   Video,
+  Wallet,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
 import type { AuthUser, CourseAnnouncementItem, CourseQuestionItem, CurriculumSubject, Locale } from '../types';
+import { InstructorPayoutPanel } from './AdminInstructorPayouts';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
 
 interface InstructorWorkspacePayload {
@@ -109,7 +111,7 @@ interface InstructorDashboardProps {
   onSignOut: () => void;
 }
 
-type InstTab = 'curriculum' | 'grading' | 'live' | 'materials' | 'announcements' | 'qa' | 'progress';
+type InstTab = 'curriculum' | 'grading' | 'live' | 'materials' | 'announcements' | 'qa' | 'progress' | 'payouts';
 
 export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }: InstructorDashboardProps) {
   const [tab, setTab] = useState<InstTab>('curriculum');
@@ -478,6 +480,7 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
                   ['announcements', 'Announcements', Megaphone],
                   ['qa', `Q&A (${(ws.questions || []).filter((q) => !q.reply_text).length})`, MessageSquare],
                   ['progress', 'Student Progress', Users],
+                  ['payouts', 'Earnings & Payouts', Wallet],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -1107,6 +1110,8 @@ export function InstructorDashboard({ user, locale, onChangeLocale, onSignOut }:
               )}
             </div>
           )}
+
+          {tab === 'payouts' && <InstructorPayoutPanel />}
         </>
       )}
     </main>

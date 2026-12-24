@@ -5,6 +5,7 @@ import { sanitizeNavItems, type NavBarItemConfig, type NavTargetKey } from '../l
 import { DEFAULT_SITE_SETTINGS, type SiteThemeSettings } from '../lib/themeSettings';
 import type { AuthUser, Locale } from '../types';
 import { NavIcon } from './NavIcon';
+import { PWAInstallButton } from './PwaControls';
 
 export type AppView =
   | { type: 'home' }
@@ -13,6 +14,10 @@ export type AppView =
   | { type: 'learn'; slug: string; lessonId?: number }
   | { type: 'verify-certificate'; code?: string }
   | { type: 'current-affairs' }
+  | { type: 'doubts' }
+  | { type: 'flashcards' }
+  | { type: 'drill-builder' }
+  | { type: 'arena' }
   | { type: 'exams'; categorySlug?: string; initialQuery?: string }
   | { type: 'exam-detail'; slug: string }
   | { type: 'subject-detail'; slug: string }
@@ -51,6 +56,8 @@ function targetToView(target: NavTargetKey): AppView {
       return { type: 'store' };
     case 'exams':
       return { type: 'exams' };
+    case 'arena':
+      return { type: 'arena' };
     case 'current-affairs':
       return { type: 'current-affairs' };
     case 'verify-certificate':
@@ -84,6 +91,8 @@ function isTargetActive(target: NavTargetKey, currentView: AppView): boolean {
         currentView.type === 'exam-detail' ||
         currentView.type === 'subject-detail'
       );
+    case 'arena':
+      return currentView.type === 'arena';
     case 'current-affairs':
       return (
         currentView.type === 'current-affairs' ||
@@ -365,6 +374,9 @@ export function Navbar({
               </div>
             </div>
           )}
+          <div className="pt-2 px-1">
+            <PWAInstallButton locale={locale} compact />
+          </div>
         </div>
       )}
     </header>

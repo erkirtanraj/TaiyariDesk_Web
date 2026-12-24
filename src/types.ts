@@ -416,6 +416,8 @@ export interface SolutionItem {
   explanation_hi: string;
   subject_name_en: string;
   subject_name_hi: string;
+  time_spent_seconds?: number;
+  pace_tag?: 'fast_correct' | 'slow_correct' | 'rushed_mistake' | 'time_sink' | 'skipped';
 }
 
 export interface LeaderboardEntryItem {
@@ -476,6 +478,26 @@ export interface ExamResultPayload {
     percentile: number | null;
     total_participants: number;
     status: 'Preliminary' | 'Final';
+  };
+  paceAnalytics?: {
+    student_time_seconds: number;
+    topper_time_seconds: number;
+    cohort_avg_time_seconds: number;
+    total_questions: number;
+    duration_seconds: number;
+    student_avg_per_q: number;
+    topper_avg_per_q: number;
+    cohort_avg_per_q: number;
+    target_per_q: number;
+    pace_delta_vs_topper_seconds: number;
+    verdict: 'faster_than_topper' | 'on_pace' | 'slightly_slow' | 'needs_speed';
+    counts: {
+      fast_correct: number;
+      slow_correct: number;
+      rushed_mistake: number;
+      time_sink: number;
+      skipped: number;
+    };
   };
   leaderboard?: LeaderboardEntryItem[];
   previousAttempts?: Array<{

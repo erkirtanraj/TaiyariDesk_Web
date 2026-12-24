@@ -21,6 +21,7 @@ import {
   Play,
   Target,
   Trash2,
+  Trophy,
   User,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -630,6 +631,38 @@ export function StudentDashboard({
             <div className="h-64 rounded-xl bg-slate-200/70 animate-pulse" />
           ) : tab === 'overview' ? (
             <>
+              {/* Exam Arena Spotlight Banner */}
+              <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-amber-400/20 text-amber-300 inline-flex items-center justify-center shrink-0">
+                    <Trophy className="w-5 h-5" />
+                  </span>
+                  <div>
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-amber-300 font-semibold">
+                      {locale === 'hi' ? 'लाइव कॉम्पिटिशन अरीना' : 'Live Competition Arena'}
+                    </p>
+                    <h2 className="font-display text-base sm:text-lg font-bold">
+                      {locale === 'hi'
+                        ? 'साप्ताहिक लाइव मॉक बैटल और राज्य लीडरबोर्ड'
+                        : 'Weekly Live Mock Battles & State Leaderboards'}
+                    </h2>
+                    <p className="text-xs text-slate-200 mt-0.5">
+                      {locale === 'hi'
+                        ? 'अपना अनुमानित AIR जानें, XP बैज कमाएँ और साथियों से मुकाबला करें।'
+                        : 'Forecast your AIR with the Rank Predictor curve, earn XP badges, and compare state rankings.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ type: 'arena' })}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer shrink-0"
+                >
+                  {locale === 'hi' ? 'अरीना खोलें' : 'Enter Exam Arena'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+
               {/* Real SQL Student KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="rgb-kpi-red rounded-xl p-5 flex items-start justify-between gap-3">

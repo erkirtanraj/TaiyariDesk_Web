@@ -2,8 +2,11 @@ import {
   Bookmark,
   CheckCircle2,
   Clock,
+  Gauge,
   Globe,
   MinusCircle,
+  Share2,
+  Target,
   Trophy,
   XCircle,
 } from 'lucide-react';
@@ -13,6 +16,7 @@ import { apiRequest } from '../lib/api';
 import { pickLocale } from '../lib/i18n';
 import type { ExamResultPayload, Locale } from '../types';
 import type { AppView } from './Navbar';
+import { ShareCardModal, type ShareCardData } from './ShareCardModal';
 
 interface ExamResultViewProps {
   attemptId: number;
@@ -39,6 +43,7 @@ export function ExamResultView({
   const [solutionFilter, setSolutionFilter] = useState<'all' | 'correct' | 'incorrect' | 'unattempted'>('all');
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<number>>(new Set());
   const [togglingBookmarkId, setTogglingBookmarkId] = useState<number | null>(null);
+  const [shareCardData, setShareCardData] = useState<ShareCardData | null>(null);
 
   const barCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const doughnutCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -265,14 +270,48 @@ export function ExamResultView({
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate({ type: 'test-series' })}
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-            className="px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer self-start"
-          >
-            {locale === 'hi' ? 'अन्य मॉक टेस्ट देखें' : 'Take Another Mock Test'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() =>
+                setShareCardData({
+                  kind: 'score',
+                  title: pickLocale(locale, data.test.title_en, data.test.title_hi),
+                  subtitle: pickLocale(locale, data.test.exam_name_en || '', data.test.exam_name_hi || '') || 'Competitive Mock Exam',
+                  primaryLabel: 'Score',
+                  primaryStat: `${r.final_score}/${r.max_marks}`,
+                  stats: [
+                    { label: 'Accuracy', value: `${r.accuracy}%` },
+                    { label: 'Rank', value: data.ranking?.rank_position ? `#${data.ranking.rank_position}` : '—' },
+                    { label: 'Percentile', value: `${data.ranking?.percentile ?? 0}%` },
+                    { label: 'Time', value: formatDuration(r.time_taken_seconds) },
+                  ],
+                  shareText: `I scored ${r.final_score}/${r.max_marks} (${r.accuracy}% accuracy) in "${data.test.title_en}" on TaiyariDesk!`,
+                  shareUrl: `${window.location.origin}/test-series`,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              {locale === 'hi' ? 'स्कोर शेयर करें' : 'Share Score'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate({ type: 'drill-builder' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 cursor-pointer"
+            >
+              <Target className="w-4 h-4" />
+              {locale === 'hi' ? 'कमज़ोर विषय ड्रिल' : 'Drill Weak Topics'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate({ type: 'test-series' })}
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-white rounded-lg cursor-pointer"
+            >
+              {locale === 'hi' ? 'अन्य मॉक टेस्ट' : 'Another Mock'}
+            </button>
+          </div>
         </div>
 
         {/* 5 Primary KPIs */}
@@ -325,6 +364,93 @@ export function ExamResultView({
           </div>
         </div>
       </section>
+
+      {/* Topper Pace & Question-Time Analytics */}
+      {data.paceAnalytics && (
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                <Gauge className="w-5 h-5 text-blue-700" />
+                {locale === 'hi' ? 'टॉपर पेस और समय विश्लेषण' : 'Topper Pace & Question-Time Analytics'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {data.paceAnalytics.verdict === 'faster_than_topper'
+                  ? locale === 'hi'
+                    ? 'बेहतरीन गति — आप टॉपर के समय से आगे रहे!'
+                    : 'Great speed — you finished at or ahead of topper pace!'
+                  : data.paceAnalytics.verdict === 'on_pace'
+                  ? locale === 'hi'
+                    ? 'संतुलित गति — टॉपर के बिल्कुल करीब।'
+                    : 'Solid pacing — right within reach of topper speed.'
+                  : locale === 'hi'
+                  ? 'अभ्यास ड्रिल से प्रति प्रश्न समय घटाएँ।'
+                  : 'Use timed weak-topic drills to tighten seconds per question.'}
+              </p>
+            </div>
+            <span className="font-mono-num text-xs font-semibold px-3 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800">
+              {locale === 'hi' ? 'लक्ष्य:' : 'Target:'} {data.paceAnalytics.target_per_q}s / Q
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {
+                label: locale === 'hi' ? 'आपकी गति' : 'Your Pace',
+                total: formatDuration(data.paceAnalytics.student_time_seconds),
+                perQ: `${data.paceAnalytics.student_avg_per_q}s/Q`,
+                pct: Math.min(100, Math.round((data.paceAnalytics.student_time_seconds / Math.max(1, data.paceAnalytics.duration_seconds)) * 100)),
+                bar: 'bg-blue-600',
+              },
+              {
+                label: locale === 'hi' ? 'टॉपर की गति' : 'Topper Pace',
+                total: formatDuration(data.paceAnalytics.topper_time_seconds),
+                perQ: `${data.paceAnalytics.topper_avg_per_q}s/Q`,
+                pct: Math.min(100, Math.round((data.paceAnalytics.topper_time_seconds / Math.max(1, data.paceAnalytics.duration_seconds)) * 100)),
+                bar: 'bg-emerald-600',
+              },
+              {
+                label: locale === 'hi' ? 'औसत छात्र गति' : 'Cohort Average',
+                total: formatDuration(data.paceAnalytics.cohort_avg_time_seconds),
+                perQ: `${data.paceAnalytics.cohort_avg_per_q}s/Q`,
+                pct: Math.min(100, Math.round((data.paceAnalytics.cohort_avg_time_seconds / Math.max(1, data.paceAnalytics.duration_seconds)) * 100)),
+                bar: 'bg-slate-500',
+              },
+            ].map((row) => (
+              <div key={row.label} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span>{row.label}</span>
+                  <span className="font-mono-num text-slate-900">
+                    {row.total} · {row.perQ}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div className={`h-full rounded-full ${row.bar}`} style={{ width: `${row.pct}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <span className="font-semibold text-emerald-900">{locale === 'hi' ? 'तेज़ व सही' : 'Fast & Right'}</span>
+              <span className="font-mono-num font-bold text-emerald-800">{data.paceAnalytics.counts.fast_correct}</span>
+            </div>
+            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-between">
+              <span className="font-semibold text-blue-900">{locale === 'hi' ? 'धीमे व सही' : 'Slow & Right'}</span>
+              <span className="font-mono-num font-bold text-blue-800">{data.paceAnalytics.counts.slow_correct}</span>
+            </div>
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between">
+              <span className="font-semibold text-amber-900">{locale === 'hi' ? 'जल्दबाज़ी में गलत' : 'Rushed Miss'}</span>
+              <span className="font-mono-num font-bold text-amber-800">{data.paceAnalytics.counts.rushed_mistake}</span>
+            </div>
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center justify-between">
+              <span className="font-semibold text-red-900">{locale === 'hi' ? 'ज़्यादा समय (गलत)' : 'Time Sink'}</span>
+              <span className="font-mono-num font-bold text-red-800">{data.paceAnalytics.counts.time_sink}</span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Chart.js Analytics Visualizations */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -528,6 +654,21 @@ export function ExamResultView({
                     <span className="text-slate-600">
                       Q{idx + 1} · {pickLocale(locale, sol.subject_name_en, sol.subject_name_hi)}
                     </span>
+                    {typeof sol.time_spent_seconds === 'number' && sol.time_spent_seconds > 0 && (
+                      <span
+                        className={`font-mono-num px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                          sol.pace_tag === 'fast_correct'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : sol.pace_tag === 'time_sink'
+                            ? 'bg-red-50 border-red-200 text-red-800'
+                            : sol.pace_tag === 'rushed_mistake'
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-slate-50 border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {sol.time_spent_seconds}s
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 font-mono-num text-slate-700">
                     <span>
@@ -574,6 +715,13 @@ export function ExamResultView({
           </div>
         )}
       </section>
+
+      <ShareCardModal
+        open={Boolean(shareCardData)}
+        locale={locale}
+        data={shareCardData}
+        onClose={() => setShareCardData(null)}
+      />
     </main>
   );
 }

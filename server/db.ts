@@ -6,6 +6,8 @@ import { initializePhase2Schema, seedPhase2Database } from './phase2Db.ts';
 import { initializePhase3Schema, seedPhase3Database } from './phase3Db.ts';
 import { initializePhase4Schema, seedPhase4Database } from './phase4Db.ts';
 import { initializePhase5Schema, seedPhase5Database } from './phase5Db.ts';
+import { initializePhase6Schema, seedPhase6Database } from './phase6Db.ts';
+import { initializePhase7Schema, seedPhase7Database } from './phase7Db.ts';
 
 let dbInstance: DatabaseSync | null = null;
 
@@ -100,6 +102,10 @@ export function getDb(): DatabaseSync {
   seedPhase4Database(db);
   initializePhase5Schema(db);
   seedPhase5Database(db);
+  initializePhase6Schema(db);
+  seedPhase6Database(db);
+  initializePhase7Schema(db);
+  seedPhase7Database(db);
   dbInstance = db;
   return db;
 }

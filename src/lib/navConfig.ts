@@ -63,6 +63,7 @@ export const ALLOWED_NAV_TARGETS = [
   'test-series',
   'store',
   'exams',
+  'arena',
   'current-affairs',
   'verify-certificate',
   'contact',
@@ -94,6 +95,14 @@ export const DEFAULT_NAV_ITEMS: NavBarItemConfig[] = [
     label_en: 'Test Series',
     label_hi: 'टेस्ट सीरीज़',
     icon: 'clipboard-check',
+    visible: true,
+  },
+  {
+    id: 'arena',
+    target: 'arena',
+    label_en: 'Exam Arena',
+    label_hi: 'एग्ज़ाम अरीना',
+    icon: 'trophy',
     visible: true,
   },
   {
@@ -204,7 +213,7 @@ export function sanitizeNavItems(raw: unknown): NavBarItemConfig[] {
   // Ensure every built-in target remains available in the admin editor list
   for (const def of DEFAULT_NAV_ITEMS) {
     if (!seenTargets.has(def.target)) {
-      out.push({ ...def, visible: false });
+      out.push({ ...def });
     }
   }
 

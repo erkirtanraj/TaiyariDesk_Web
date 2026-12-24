@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
 import type { AdminFinanceOverviewPayload, Locale } from '../types';
+import { AdminInstructorPayouts } from './AdminInstructorPayouts';
 import { downloadAuthenticatedBlob } from './CourseCatalog';
 import { formatInrFromPaiseUi, productTypeLabel } from './StorefrontAndCheckout';
 
@@ -21,7 +22,7 @@ interface AdminFinanceModulesProps {
   locale: Locale;
 }
 
-type FinanceAdminSubTab = 'revenue' | 'plans-coupons' | 'refunds-referrals' | 'settings-logs';
+type FinanceAdminSubTab = 'revenue' | 'plans-coupons' | 'refunds-referrals' | 'payouts' | 'settings-logs';
 
 export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
   const [subTab, setSubTab] = useState<FinanceAdminSubTab>('revenue');
@@ -375,6 +376,7 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
               ['revenue', 'Revenue & Orders'],
               ['plans-coupons', 'Plans & Coupons'],
               ['refunds-referrals', `Refunds & Referrals (${data.kpis.pending_refunds})`],
+              ['payouts', 'Instructor Payouts'],
               ['settings-logs', 'Gateway, GST & Logs'],
             ] as const
           ).map(([id, label]) => (
@@ -1318,6 +1320,9 @@ export function AdminFinanceModules({ locale }: AdminFinanceModulesProps) {
           </div>
         </div>
       )}
+
+      {/* 5. INSTRUCTOR PAYOUTS */}
+      {subTab === 'payouts' && <AdminInstructorPayouts />}
     </div>
   );
 }

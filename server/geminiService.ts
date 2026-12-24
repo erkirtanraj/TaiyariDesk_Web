@@ -312,3 +312,212 @@ export async function draftCurrentAffairsWithAi(params: {
     handleAiError(err);
   }
 }
+
+export async function generateCurrentAffairsQuizWithAi(params: {
+  topic: string;
+  category?: string;
+  articleContext?: string;
+  count: number;
+  difficulty?: string;
+}): Promise<AiDraftedQuestion[]> {
+  const ai = getAiClient();
+  const safeCount = Math.max(1, Math.min(5, Math.round(params.count) || 3));
+  const safeDiff = ['Easy', 'Medium', 'Hard'].includes(String(params.difficulty))
+    ? String(params.difficulty)
+    : 'Medium';
+  const safeCategory = String(params.category || 'general').trim();
+  const contextBlock = params.articleContext?.trim()
+    ? `\n\nBase the questions primarily on this Current Affairs brief:\n"""\n${params.articleContext.trim().slice(0, 2200)}\n"""`
+    : '';
+
+  const prompt = `Generate exactly ${safeCount} original, exam-focused bilingual (English + Devanagari Hindi) multiple-choice practice questions on the daily current affairs topic "${params.topic}" (category: "${safeCategory}", difficulty: "${safeDiff}") for Indian competitive exams (SSC, Railway, Banking, Teaching, State PSC).${contextBlock}\n\nEach question MUST include:\n- 4 distinct, realistic options (A-D) in both English and natural Devanagari Hindi.\n- Exactly one unambiguous correct_answer (A, B, C, or D).\n- Concise, high-yield explanation_en AND explanation_hi explaining why the answer is right and mentioning key exam facts.`;
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: ADMIN_AI_MODEL,
+      system_instruction:
+        'You are a bilingual Indian competitive exam educator specializing in daily current affairs practice quizzes. Return accurate, unambiguous MCQs with crisp English and Devanagari Hindi explanations.',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question_en: { type: 'string' },
+              question_hi: { type: 'string' },
+              option_a_en: { type: 'string' },
+              option_a_hi: { type: 'string' },
+              option_b_en: { type: 'string' },
+              option_b_hi: { type: 'string' },
+              option_c_en: { type: 'string' },
+              option_c_hi: { type: 'string' },
+              option_d_en: { type: 'string' },
+              option_d_hi: { type: 'string' },
+              correct_answer: { type: 'string', enum: ['A', 'B', 'C', 'D'] },
+              explanation_en: { type: 'string' },
+              explanation_hi: { type: 'string' },
+              difficulty: { type: 'string', enum: ['Easy', 'Medium', 'Hard'] },
+            },
+            required: [
+              'question_en',
+              'question_hi',
+              'option_a_en',
+              'option_a_hi',
+              'option_b_en',
+              'option_b_hi',
+              'option_c_en',
+              'option_c_hi',
+              'option_d_en',
+              'option_d_hi',
+              'correct_answer',
+              'explanation_en',
+              'explanation_hi',
+              'difficulty',
+            ],
+          },
+        },
+      },
+    });
+    const text = interaction.output_text?.trim() || '[]';
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    handleAiError(err);
+  }
+}
+
+export interface AiExtractedFlashcard {
+  front_en: string;
+  front_hi: string;
+  back_en: string;
+  back_hi: string;
+  tag: string;
+}
+
+export interface AiExtractedStudyAssets {
+  summary_en: string;
+  summary_hi: string;
+  questions: AiDraftedQuestion[];
+  flashcards: AiExtractedFlashcard[];
+}
+
+export async function extractStudyAssetsFromContentWithAi(params: {
+  sourceText?: string;
+  pdfBase64?: string;
+  examName: string;
+  difficulty: string;
+  mcqCount: number;
+  flashcardCount: number;
+}): Promise<AiExtractedStudyAssets> {
+  const ai = getAiClient();
+  const safeMcqCount = Math.max(0, Math.min(8, Math.round(params.mcqCount) || 3));
+  const safeCardCount = Math.max(0, Math.min(10, Math.round(params.flashcardCount) || 4));
+  const safeDiff = ['Easy', 'Medium', 'Hard'].includes(String(params.difficulty))
+    ? String(params.difficulty)
+    : 'Medium';
+
+  const instruction = `Extract accurate, exam-ready bilingual (English + Devanagari Hindi) study assets strictly grounded in the provided document/notes for Indian competitive exam "${params.examName}" (target difficulty: "${safeDiff}"). Return:
+- A crisp 2-sentence bilingual summary (summary_en, summary_hi)
+- Exactly ${safeMcqCount} original multiple-choice questions (4 distinct options A-D in EN & HI, unambiguous correct_answer, concise bilingual explanations)
+- Exactly ${safeCardCount} active-recall flashcards (short question/term front in EN & HI, crisp formula/fact back in EN & HI, 1-2 word tag).`;
+
+  const inputBlocks: Array<
+    | { type: 'document'; mime_type: string; data: string }
+    | { type: 'text'; text: string }
+  > = [];
+
+  if (params.pdfBase64 && params.pdfBase64.trim().length > 0) {
+    inputBlocks.push({
+      type: 'document',
+      mime_type: 'application/pdf',
+      data: params.pdfBase64.trim(),
+    });
+  }
+  const trimmedText = (params.sourceText || '').trim().slice(0, 14000);
+  inputBlocks.push({
+    type: 'text',
+    text: trimmedText
+      ? `${instruction}\n\nStudy Notes / Source Text:\n"""\n${trimmedText}\n"""`
+      : instruction,
+  });
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: ADMIN_AI_MODEL,
+      system_instruction:
+        'You are a senior Indian competitive exam faculty editor converting PDFs and lecture notes into accurate bilingual SSC/Railway/Teaching/State PSC MCQs and spaced-repetition flashcards.',
+      input: inputBlocks,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary_en: { type: 'string' },
+            summary_hi: { type: 'string' },
+            questions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  question_en: { type: 'string' },
+                  question_hi: { type: 'string' },
+                  option_a_en: { type: 'string' },
+                  option_a_hi: { type: 'string' },
+                  option_b_en: { type: 'string' },
+                  option_b_hi: { type: 'string' },
+                  option_c_en: { type: 'string' },
+                  option_c_hi: { type: 'string' },
+                  option_d_en: { type: 'string' },
+                  option_d_hi: { type: 'string' },
+                  correct_answer: { type: 'string', enum: ['A', 'B', 'C', 'D'] },
+                  explanation_en: { type: 'string' },
+                  explanation_hi: { type: 'string' },
+                  difficulty: { type: 'string', enum: ['Easy', 'Medium', 'Hard'] },
+                },
+                required: [
+                  'question_en', 'question_hi',
+                  'option_a_en', 'option_a_hi',
+                  'option_b_en', 'option_b_hi',
+                  'option_c_en', 'option_c_hi',
+                  'option_d_en', 'option_d_hi',
+                  'correct_answer', 'explanation_en', 'explanation_hi', 'difficulty',
+                ],
+              },
+            },
+            flashcards: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  front_en: { type: 'string' },
+                  front_hi: { type: 'string' },
+                  back_en: { type: 'string' },
+                  back_hi: { type: 'string' },
+                  tag: { type: 'string' },
+                },
+                required: ['front_en', 'front_hi', 'back_en', 'back_hi', 'tag'],
+              },
+            },
+          },
+          required: ['summary_en', 'summary_hi', 'questions', 'flashcards'],
+        },
+      },
+    });
+    const text = interaction.output_text?.trim() || '{}';
+    const parsed = JSON.parse(text) as Partial<AiExtractedStudyAssets>;
+    return {
+      summary_en: String(parsed.summary_en || ''),
+      summary_hi: String(parsed.summary_hi || ''),
+      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+      flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
+    };
+  } catch (err) {
+    handleAiError(err);
+  }
+}

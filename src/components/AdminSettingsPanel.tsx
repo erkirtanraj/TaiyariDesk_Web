@@ -35,6 +35,7 @@ import {
 } from '../lib/themeSettings';
 import type { Locale } from '../types';
 import { NavIcon } from './NavIcon';
+import { AdminSmtpTester } from './AdminSmtpTester';
 
 type SettingsSubTab = 'header' | 'navbar' | 'theme' | 'brand' | 'smtp' | 'system';
 
@@ -1463,6 +1464,7 @@ export function AdminSettingsPanel({
                   </div>
                 ))}
               </div>
+              {canManage && <AdminSmtpTester />}
             </div>
           )}
 

@@ -117,8 +117,53 @@ export function initializePhase5Schema(db: DatabaseSync): void {
 }
 
 export function seedPhase5Database(db: DatabaseSync): void {
-  const existing = (db.prepare('SELECT COUNT(*) as c FROM current_affairs').get() as { c: number }).c;
-  if (existing > 0) return;
+  // One-time idempotent migration: surface Current Affairs in the top navbar for existing DBs
+  const navFlag = db
+    .prepare("SELECT setting_value FROM settings WHERE setting_key = 'phase5_nav_ca_enabled'")
+    .get() as { setting_value: string } | undefined;
+  if (!navFlag) {
+    const navRow = db
+      .prepare("SELECT setting_value FROM settings WHERE setting_key = 'nav_items_json'")
+      .get() as { setting_value: string } | undefined;
+    if (navRow?.setting_value) {
+      try {
+        const items = JSON.parse(navRow.setting_value) as Array<Record<string, unknown>>;
+        if (Array.isArray(items)) {
+          let found = false;
+          const updated = items.map((item) => {
+            if (item && item.target === 'current-affairs') {
+              found = true;
+              return { ...item, visible: true };
+            }
+            return item;
+          });
+          if (!found) {
+            updated.push({
+              id: 'current-affairs',
+              target: 'current-affairs',
+              label_en: 'Current Affairs',
+              label_hi: 'करेंट अफेयर्स',
+              icon: 'newspaper',
+              visible: true,
+            });
+          }
+          db.prepare(
+            "UPDATE settings SET setting_value = ?, updated_at = datetime('now') WHERE setting_key = 'nav_items_json'"
+          ).run(JSON.stringify(updated));
+        }
+      } catch {
+        // Keep existing nav_items_json if malformed
+      }
+    }
+    db.prepare(
+      "INSERT OR REPLACE INTO settings (setting_key, setting_group, setting_value) VALUES ('phase5_nav_ca_enabled', 'system', '1')"
+    ).run();
+  }
+
+  const caSeedFlag = db
+    .prepare("SELECT setting_value FROM settings WHERE setting_key = 'phase5_ca_seeded_v2'")
+    .get() as { setting_value: string } | undefined;
+  if (caSeedFlag) return;
 
   const today = new Date().toISOString().slice(0, 10);
   const dMinus = (days: number) => {
@@ -373,10 +418,56 @@ export function seedPhase5Database(db: DatabaseSync): void {
         },
       ],
     },
+    {
+      slug: 'national-sports-awards-khelo-youth-centers-2026',
+      publish_date: dMinus(2),
+      category: 'sports',
+      title_en: 'Khelo India Expands District Coaching Centers Ahead of Asian Multi-Sport Cycle',
+      title_hi: 'एशियाई खेल चक्र से पहले खेलो इंडिया जिला प्रशिक्षण केंद्रों का विस्तार',
+      summary_en: 'Additional athletics, archery, and boxing residential slots open for young athletes from eastern and northeastern states.',
+      summary_hi: 'पूर्वी और पूर्वोत्तर राज्यों के युवा खिलाड़ियों के लिए एथलेटिक्स, तीरंदाजी और बॉक्सिंग के नए आवासीय प्रशिक्षण स्लॉट खुले।',
+      body_en: 'The Ministry of Youth Affairs and Sports announced an expansion of Khelo India State Centres of Excellence and district talent-scouting camps.\n\nExam takeaway:\n• Focus on archery, athletics, weightlifting, and boxing talent pipelines.\n• Scholarships support nutrition, equipment, and national camp exposure.\n• Jharkhand has a strong legacy of producing national and Olympic-level archers and hockey players.',
+      body_hi: 'युवा मामले और खेल मंत्रालय ने खेलो इंडिया राज्य उत्कृष्टता केंद्रों और जिला प्रतिभा-खोज शिविरों के विस्तार की घोषणा की।\n\nपरीक्षा बिंदु:\n• तीरंदाजी, एथलेटिक्स, भारोत्तोलन और बॉक्सिंग प्रतिभा विकास पर विशेष ध्यान।\n• छात्रवृत्ति के अंतर्गत पोषण, खेल उपकरण और राष्ट्रीय शिविर प्रशिक्षण शामिल है।\n• झारखंड राष्ट्रीय व ओलंपिक स्तर के तीरंदाजों और हॉकी खिलाड़ियों के लिए प्रसिद्ध रहा है।',
+      source_label: 'MYAS Release',
+      importance: 'high',
+      exam_tags: 'SSC GD,SSC MTS,RRB Group D,JSSC',
+      quiz: [
+        {
+          question_en: 'Which ministry administers the Khelo India programme?',
+          question_hi: 'खेलो इंडिया कार्यक्रम का संचालन कौन-सा मंत्रालय करता है?',
+          option_a_en: 'Ministry of Youth Affairs and Sports',
+          option_a_hi: 'युवा मामले और खेल मंत्रालय',
+          option_b_en: 'Ministry of Culture',
+          option_b_hi: 'संस्कृति मंत्रालय',
+          option_c_en: 'Ministry of Education',
+          option_c_hi: 'शिक्षा मंत्रालय',
+          option_d_en: 'Ministry of Home Affairs',
+          option_d_hi: 'गृह मंत्रालय',
+          correct_answer: 'A',
+          explanation_en: 'Khelo India is flagship grassroots sports development scheme under MYAS.',
+          explanation_hi: 'खेलो इंडिया युवा मामले और खेल मंत्रालय (MYAS) की प्रमुख जमीनी खेल विकास योजना है।',
+        },
+        {
+          question_en: 'What is the main objective of Khelo India State Centres of Excellence?',
+          question_hi: 'खेलो इंडिया राज्य उत्कृष्टता केंद्रों का मुख्य उद्देश्य क्या है?',
+          option_a_en: 'Building commercial shopping malls',
+          option_a_hi: 'व्यावसायिक शॉपिंग मॉल बनाना',
+          option_b_en: 'Strengthening structured sports coaching and talent pipelines',
+          option_b_hi: 'व्यवस्थित खेल प्रशिक्षण और प्रतिभा विकास को मजबूत करना',
+          option_c_en: 'Conducting railway ticket audits',
+          option_c_hi: 'रेलवे टिकट ऑडिट करना',
+          option_d_en: 'Issuing banking licences',
+          option_d_hi: 'बैंकिंग लाइसेंस जारी करना',
+          correct_answer: 'B',
+          explanation_en: 'These centres upgrade coaching, sports science, and residential facilities for priority disciplines.',
+          explanation_hi: 'ये केंद्र प्राथमिकता वाले खेलों के लिए कोचिंग, खेल विज्ञान और आवासीय सुविधाओं को उन्नत करते हैं।',
+        },
+      ],
+    },
   ];
 
   const ins = db.prepare(
-    `INSERT INTO current_affairs
+    `INSERT OR IGNORE INTO current_affairs
      (slug, publish_date, category, title_en, title_hi, summary_en, summary_hi, body_en, body_hi, source_label, importance, exam_tags, status, quiz_questions_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?)`
   );
@@ -398,4 +489,8 @@ export function seedPhase5Database(db: DatabaseSync): void {
       JSON.stringify(a.quiz)
     );
   }
+
+  db.prepare(
+    "INSERT OR REPLACE INTO settings (setting_key, setting_group, setting_value) VALUES ('phase5_ca_seeded_v2', 'system', '1')"
+  ).run();
 }

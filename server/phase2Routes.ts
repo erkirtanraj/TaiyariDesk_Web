@@ -12,6 +12,8 @@ import {
   type ScorableQuestion,
   type SubmittedAnswer,
 } from './examEngine.ts';
+import { computeTopperPaceAnalytics } from './phase6Engine.ts';
+import { sanitizeCsvCell } from './phase7Engine.ts';
 import {
   getClientIp,
   requireAuth,
@@ -968,6 +970,11 @@ export function createPhase2Router() {
         )
         .all(attempt.test_id as number) as Array<Record<string, unknown>>;
 
+      const answerTimes = db
+        .prepare('SELECT question_id, time_spent_seconds FROM test_attempt_answers WHERE attempt_id = ?')
+        .all(attemptId) as Array<{ question_id: number; time_spent_seconds: number }>;
+      const timeMap = new Map(answerTimes.map((t) => [Number(t.question_id), Number(t.time_spent_seconds || 0)]));
+
       const resMap = new Map(qResults.map((r) => [r.question_id, r]));
       solutions = qDetails.map((q) => {
         const evalRow = resMap.get(q.id as number);
@@ -976,6 +983,7 @@ export function createPhase2Router() {
           selected_answer: evalRow?.selected_answer ?? null,
           status: evalRow?.status ?? 'unattempted',
           marks_awarded: evalRow?.marks_awarded ?? 0,
+          time_spent_seconds: timeMap.get(Number(q.id)) ?? 0,
         };
       });
     }
@@ -989,6 +997,35 @@ export function createPhase2Router() {
          ORDER BY a.attempt_number ASC`
       )
       .all(attempt.test_id as number, attempt.user_id as number);
+
+    const qResultsForPace: Array<{ question_id: number; status: string }> = JSON.parse(
+      String(resultRow.question_results_json || '[]')
+    );
+    const attemptTimesForPace = db
+      .prepare('SELECT question_id, time_spent_seconds FROM test_attempt_answers WHERE attempt_id = ?')
+      .all(attemptId) as Array<{ question_id: number; time_spent_seconds: number }>;
+    const paceTimeMap = new Map(attemptTimesForPace.map((t) => [Number(t.question_id), Number(t.time_spent_seconds || 0)]));
+    const cohortRows = db
+      .prepare('SELECT time_taken_seconds, final_score FROM test_results WHERE test_id = ? ORDER BY final_score DESC, time_taken_seconds ASC LIMIT 50')
+      .all(attempt.test_id as number) as Array<{ time_taken_seconds: number; final_score: number }>;
+    const topperTime = cohortRows.length > 0 ? Number(cohortRows[0].time_taken_seconds || 0) : null;
+    const paceAnalytics = computeTopperPaceAnalytics({
+      studentTimeSeconds: Number(resultRow.time_taken_seconds || 0),
+      durationMinutes: Math.max(1, Math.round(Number(testRow.duration_seconds || 1800) / 60)),
+      totalQuestions: Number(resultRow.total_questions || qResultsForPace.length || 1),
+      cohortTimesSeconds: cohortRows.map((c) => Number(c.time_taken_seconds || 0)),
+      topperTimeSeconds: topperTime,
+      questionBreakdown: qResultsForPace.map((qr) => ({
+        question_id: Number(qr.question_id),
+        status: qr.status,
+        time_spent_seconds: paceTimeMap.get(Number(qr.question_id)) ?? 0,
+      })),
+    });
+    const paceTagMap = new Map(paceAnalytics.question_times.map((pt) => [pt.question_id, pt.pace_tag]));
+    solutions = solutions.map((s) => ({
+      ...s,
+      pace_tag: paceTagMap.get(Number(s.id)) ?? 'skipped',
+    }));
 
     return res.json({
       pendingRelease: false,
@@ -1015,6 +1052,7 @@ export function createPhase2Router() {
         total_participants: totalParticipants,
         status: testRow.leaderboard_finalized ? 'Final' : 'Preliminary',
       },
+      paceAnalytics,
       leaderboard: topLeaderboard,
       previousAttempts,
       solutions,
@@ -1492,14 +1530,13 @@ export function createPhase2Router() {
       )
       .all() as Array<Record<string, unknown>>;
 
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = 'id,question_en,question_hi,option_a,option_b,option_c,option_d,correct_answer,explanation_en,subject,difficulty,question_type,marks,negative_marks,status,tags';
     const body = rows.map((r) =>
       [
         r.id, r.question_en, r.question_hi, r.option_a_en, r.option_b_en, r.option_c_en, r.option_d_en,
         r.correct_answer, r.explanation_en, r.subject, r.difficulty, r.question_type, r.marks, r.negative_marks, r.status, r.tags,
       ]
-        .map(esc)
+        .map(sanitizeCsvCell)
         .join(',')
     );
 

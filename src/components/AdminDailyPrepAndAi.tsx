@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api';
+import { AdminArenaScheduler } from './AdminArenaScheduler';
+import { AdminPdfAiAndCsv } from './AdminPdfAiAndCsv';
 import { MediaUploadField } from './MediaUploadField';
 
 interface AiDraftedQuestion {
@@ -58,7 +60,7 @@ interface CaAdminItem {
 }
 
 export function AdminDailyPrepAndAi() {
-  const [subTab, setSubTab] = useState<'ca' | 'ai-questions' | 'ai-course'>('ca');
+  const [subTab, setSubTab] = useState<'ca' | 'ai-questions' | 'ai-course' | 'pdf-csv' | 'arena'>('ca');
   const [aiStatus, setAiStatus] = useState<{ configured: boolean; model: string }>({
     configured: false,
     model: 'gemini-helium',
@@ -312,6 +314,8 @@ export function AdminDailyPrepAndAi() {
               ['ca', 'Current Affairs CMS'],
               ['ai-questions', 'AI Question Drafter'],
               ['ai-course', 'AI Course Blueprint'],
+              ['pdf-csv', 'PDF AI & Bulk CSV'],
+              ['arena', 'Live Battles'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -691,6 +695,20 @@ export function AdminDailyPrepAndAi() {
             </div>
           )}
         </section>
+      )}
+
+      {subTab === 'pdf-csv' && (
+        <AdminPdfAiAndCsv
+          exams={exams}
+          subjects={subjects}
+          onFeedback={(type, text) => setFeedback({ type, text })}
+        />
+      )}
+
+      {subTab === 'arena' && (
+        <AdminArenaScheduler
+          onFeedback={(type, text) => setFeedback({ type, text })}
+        />
       )}
     </div>
   );

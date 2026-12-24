@@ -8,6 +8,7 @@ import {
   draftCourseBlueprintWithAi,
   draftCurrentAffairsWithAi,
   draftQuestionsWithAi,
+  generateCurrentAffairsQuizWithAi,
 } from './geminiService.ts';
 import { PRIVATE_MATERIALS_DIR, ensurePrivateVaultDirs } from './phase3Db.ts';
 import {
@@ -267,6 +268,92 @@ export function createPhase5Router() {
       accuracy: graded.total > 0 ? Math.round((graded.score / graded.total) * 100) : 0,
       solutions,
     });
+  });
+
+  // Rate-limited sliding window (max 6 AI quiz generations per 5 minutes per user)
+  const aiQuizRateMap = new Map<number, number[]>();
+
+  router.post('/student/current-affairs/ai-quiz-generate', requireAuth, async (req: AuthedRequest, res) => {
+    const userId = req.user!.id;
+    const now = Date.now();
+    const windowMs = 5 * 60 * 1000;
+    const recent = (aiQuizRateMap.get(userId) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= 6) {
+      return res.status(429).json({
+        error: 'Rate limit reached: please wait a couple of minutes before generating another AI quiz.',
+      });
+    }
+
+    const db = getDb();
+    const articleIdRaw = req.body?.article_id;
+    const articleId = articleIdRaw ? Number(articleIdRaw) : 0;
+    let topic = String(req.body?.topic || '').trim().slice(0, 140);
+    let category = String(req.body?.category || 'national').trim().toLowerCase().slice(0, 40);
+    let articleContext = '';
+
+    if (articleId > 0) {
+      const row = db
+        .prepare(
+          "SELECT category, title_en, summary_en, body_en FROM current_affairs WHERE id = ? AND status = 'published'"
+        )
+        .get(articleId) as
+        | { category: string; title_en: string; summary_en: string; body_en: string }
+        | undefined;
+      if (!row) return res.status(404).json({ error: 'Current affairs article not found.' });
+      topic = topic || row.title_en;
+      category = row.category || category;
+      articleContext = `${row.title_en}\n${row.summary_en}\n${row.body_en}`;
+    }
+
+    if (topic.length < 3) {
+      return res.status(400).json({ error: 'Please enter a current affairs topic (at least 3 characters).' });
+    }
+
+    const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(req.body?.difficulty))
+      ? String(req.body.difficulty)
+      : 'Medium';
+    const count = Math.max(1, Math.min(5, Math.round(Number(req.body?.count) || 3)));
+
+    if (!isGeminiKeyConfigured()) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to enable AI quiz generation.',
+      });
+    }
+
+    recent.push(now);
+    aiQuizRateMap.set(userId, recent);
+
+    try {
+      const questions = await generateCurrentAffairsQuizWithAi({
+        topic,
+        category,
+        articleContext,
+        count,
+        difficulty,
+      });
+      return res.json({
+        model: ADMIN_AI_MODEL,
+        topic,
+        category,
+        difficulty,
+        questions,
+      });
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode || 502;
+      return res.status(code).json({ error: err instanceof Error ? err.message : 'AI quiz generation failed.' });
+    }
+  });
+
+  router.post('/student/current-affairs/ai-quiz-complete', requireAuth, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const safeQuestions = Math.max(1, Math.min(5, Math.round(Number(req.body?.questionCount) || 3)));
+    const safeMinutes = Math.max(2, Math.min(10, safeQuestions * 2));
+    recordStudyActivity(db, req.user!.id, {
+      minutes: safeMinutes,
+      questions: safeQuestions,
+      quizzes: 1,
+    });
+    return res.json({ ok: true, recordedMinutes: safeMinutes, recordedQuestions: safeQuestions });
   });
 
   // ===========================================================================

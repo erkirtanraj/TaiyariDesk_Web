@@ -5,13 +5,19 @@ import { useGlobalFastForwardNumbers } from './components/AnimatedNumber';
 import { AuthViews } from './components/AuthViews';
 import { CbtExamRunner } from './components/CbtExamRunner';
 import { CertificateVerifyView, CourseCatalog, CourseDetailView } from './components/CourseCatalog';
+import { CommunityDoubtsHub } from './components/CommunityDoubtsHub';
 import { CurrentAffairsHub } from './components/CurrentAffairsHub';
+import { CustomDrillBuilder } from './components/CustomDrillBuilder';
 import { CmsPageView, ContactView, ExamDetailView, ExamDirectory, SubjectDetailView } from './components/ExamCatalog';
+import { ExamArenaHub } from './components/ExamArenaHub';
 import { ExamResultView } from './components/ExamResultView';
+import { FlashcardsHub } from './components/FlashcardsHub';
 import { InstructorDashboard } from './components/InstructorDashboard';
 import { LessonPlayer } from './components/LessonPlayer';
 import { Navbar, type AppView } from './components/Navbar';
 import { Footer, PublicPortal } from './components/PublicPortal';
+import { OfflineIndicator } from './components/PwaControls';
+import { QuickStudyWidget } from './components/QuickStudyWidget';
 import { CartCheckoutView, StorefrontView } from './components/StorefrontAndCheckout';
 import { StudentDashboard } from './components/StudentDashboard';
 import { TestSeriesCatalog, TestSeriesDetailView } from './components/TestSeriesCatalog';
@@ -60,6 +66,14 @@ function viewToPath(v: AppView): string | null {
       return v.code ? `/verify-certificate?code=${encodeURIComponent(v.code)}` : '/verify-certificate';
     case 'current-affairs':
       return '/current-affairs';
+    case 'doubts':
+      return '/doubts';
+    case 'flashcards':
+      return '/flashcards';
+    case 'drill-builder':
+      return '/drill-builder';
+    case 'arena':
+      return '/arena';
     case 'page':
       return v.slug === 'current-affairs' ? '/current-affairs' : `/pages/${encodeURIComponent(v.slug)}`;
     default:
@@ -97,6 +111,10 @@ function pathToView(pathname: string, search: string): AppView {
   if (clean === '/contact') return { type: 'contact' };
   if (clean === '/verify-certificate') return { type: 'verify-certificate', code };
   if (clean === '/current-affairs' || clean === '/pages/current-affairs') return { type: 'current-affairs' };
+  if (clean === '/doubts') return { type: 'doubts' };
+  if (clean === '/flashcards') return { type: 'flashcards' };
+  if (clean === '/drill-builder') return { type: 'drill-builder' };
+  if (clean === '/arena') return { type: 'arena' };
   if (clean.startsWith('/pages/')) {
     const slug = decodeURIComponent(clean.slice('/pages/'.length));
     if (slug) return { type: 'page', slug };
@@ -218,6 +236,10 @@ export default function App() {
       contact: `Contact | ${brand}`,
       'verify-certificate': `Verify Certificate | ${brand}`,
       'current-affairs': `Daily Current Affairs & Quiz | ${brand}`,
+      doubts: `Student Doubt Forum | ${brand}`,
+      flashcards: `Spaced-Repetition Flashcards | ${brand}`,
+      'drill-builder': `Custom CBT Drill Builder | ${brand}`,
+      arena: `Exam Arena — Live Mock Battles & Leaderboards | ${brand}`,
       page: `${brand}`,
       auth: `Sign In | ${brand}`,
       student: `Student Dashboard | ${brand}`,
@@ -508,6 +530,22 @@ export default function App() {
           <CurrentAffairsHub locale={locale} user={user} onNavigate={handleNavigate} />
         )}
 
+        {view.type === 'doubts' && (
+          <CommunityDoubtsHub locale={locale} user={user} onNavigate={handleNavigate} />
+        )}
+
+        {view.type === 'flashcards' && (
+          <FlashcardsHub locale={locale} user={user} onNavigate={handleNavigate} />
+        )}
+
+        {view.type === 'drill-builder' && (
+          <CustomDrillBuilder locale={locale} user={user} onNavigate={handleNavigate} />
+        )}
+
+        {view.type === 'arena' && (
+          <ExamArenaHub locale={locale} user={user} onNavigate={handleNavigate} />
+        )}
+
         {view.type === 'page' &&
           (view.slug === 'current-affairs' ? (
             <CurrentAffairsHub locale={locale} user={user} onNavigate={handleNavigate} />
@@ -573,6 +611,9 @@ export default function App() {
           onNavigate={handleNavigate}
         />
       )}
+
+      <QuickStudyWidget locale={locale} currentView={view} onNavigate={handleNavigate} />
+      <OfflineIndicator locale={locale} />
     </div>
   );
 }
