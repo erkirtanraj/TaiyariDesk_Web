@@ -88,7 +88,7 @@ test('schema migration applies once and is safely idempotent', async () => {
   const statementCount = db.executed.length;
   const second = await applyMySqlSchemaMigration(db);
   assert.deepEqual(second, { applied: false, tables: 116, indexes: 67 });
-  assert.equal(db.executed.length, statementCount);
+  assert.equal(db.executed.length, statementCount + 1); // Re-checks schema_migrations with CREATE TABLE IF NOT EXISTS.
 });
 
 test('schema parity verifier reports missing tables and indexes', async () => {

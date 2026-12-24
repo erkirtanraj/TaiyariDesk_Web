@@ -30,7 +30,7 @@ jobs:
         run: npm run lint
 
       - name: Run unit, engine, and security regression tests
-        run: npx tsx --test server/*.test.ts src/lib/i18n.test.ts
+        run: npx tsx --test server/*.test.ts server/database/*.test.ts src/lib/i18n.test.ts
 
       - name: Dependency security audit
         run: npm audit --audit-level=high

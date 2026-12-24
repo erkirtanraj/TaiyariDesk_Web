@@ -42,7 +42,7 @@ export function readMySqlConnectionConfig(env: NodeJS.ProcessEnv = process.env):
 
   return {
     host: required(env.MYSQL_HOST, 'MYSQL_HOST'),
-    port: boundedInteger(env.MYSQL_PORT, 3306, 1, 65535),
+    port: Number.isSafeInteger(Number(env.MYSQL_PORT)) && Number(env.MYSQL_PORT) >= 1 && Number(env.MYSQL_PORT) <= 65535 ? Number(env.MYSQL_PORT) : 3306,
     user: required(env.MYSQL_USER, 'MYSQL_USER'),
     password: String(env.MYSQL_PASSWORD ?? ''),
     database: required(env.MYSQL_DATABASE, 'MYSQL_DATABASE'),

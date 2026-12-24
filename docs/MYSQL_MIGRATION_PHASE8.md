@@ -72,10 +72,23 @@ Consequently, swapping the connection implementation or changing an environment 
 
 ### 8D — Application query and transaction conversion
 
+**8D1 foundation (in progress)**
+- [x] Add an async SQLite adapter implementing the same `AsyncDatabase` contract as MySQL.
+- [x] Serialize SQLite operations with a FIFO mutex so unrelated requests cannot interleave with an active async transaction.
+- [x] Add `BEGIN IMMEDIATE` / commit / rollback behavior and safe mutation-result mapping.
+- [x] Add an explicit dialect factory; reject missing SQLite connections and invalid/misconfigured MySQL settings rather than silently falling back.
+- [x] Add adapter tests for parameterized reads/writes, commit, rollback, concurrent query serialization, date/boolean binding and dialect selection.
+- [x] Expand CI discovery to execute `server/database/*.test.ts` (these adapter/migration tests were not included by the previous test glob).
+- [ ] Convert production call sites in controlled batches; the Express runtime remains on its existing SQLite path until every call site is converted.
+
+**8D2+ route/service conversion (remaining)**
 - Inventory and convert every direct `DatabaseSync` import and every `getDb()` consumer.
-- Convert routes, engines, services, rate limiting, authentication/session logic, CBT autosave/finalization, payments, payouts, entitlements and leaderboard queries.
+- Convert auth/session, rate limiting, audit logging, route modules, engines, payment/payout flows, CBT autosave/finalization, entitlements and leaderboard queries.
+- Replace SQLite-only SQL (`INSERT OR IGNORE`, `datetime()`, `MAX()`, `RANDOM()`, `PRAGMA`, `lastInsertRowid`) with explicit dialect-safe repository operations or carefully tested SQL variants.
 - Preserve atomicity and idempotency for payment settlement, webhook processing, test submission, answer autosave and payout processing.
 - Use explicit row mapping and typed result contracts; do not leak driver-specific row shapes into business logic.
+
+**Runtime gate:** `DB_DIALECT=mysql` is not an application runtime switch yet. Do not deploy or enable it until all production call sites and MySQL integration tests are complete.
 
 ### 8E — MySQL integration and operational readiness
 
