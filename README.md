@@ -36,5 +36,6 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
 ## Phase 8 — MySQL Migration & Production Infrastructure
 - **Phase 8A baseline:** `docs/MYSQL_MIGRATION_PHASE8.md` records the verified SQLite runtime boundary, MySQL 8/InnoDB target contract, compatibility hazards, and gated migration plan.
 - **Phase 8A:** architecture baseline merged; see `docs/MYSQL_MIGRATION_PHASE8.md`.
-- **Phase 8B:** async database contracts and a bounded MySQL 8 pool/transaction foundation added under `server/database/`; MySQL driver dependency and configuration tests added.
-- **Current status:** MySQL adapter foundation only. The root Express runtime and existing routes still use synchronous SQLite `getDb()`. Do not set `DB_DIALECT=mysql` in production; schema migrations, route conversion, MySQL integration tests, cutover and 500k capacity certification remain outstanding.
+- **Phase 8B:** async database contracts and a bounded MySQL 8 pool/transaction foundation added under `server/database/`.
+- **Phase 8C:** schema-only migration for 116 Phase 1–7 tables and 67 indexes, migration history, parity verifier and `npm run db:migrate:mysql` command. See `docs/MYSQL_MIGRATION_PHASE8.md`.
+- **Current status:** MySQL adapter and schema migration foundation only. The root Express runtime and existing routes still use synchronous SQLite `getDb()`. Do not set `DB_DIALECT=mysql` in production or run the schema command against production. Application query conversion, real MySQL integration tests, cutover and 500k capacity certification remain outstanding.
