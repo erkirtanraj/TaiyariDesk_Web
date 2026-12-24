@@ -1849,6 +1849,27 @@ export function createPhase4Router() {
       } catch {
         return res.status(502).json({ error: 'Razorpay verification is temporarily unavailable. Please retry shortly.' });
       }
+    } else if (gw.simulatorAvailable) {
+      // The simulator never represents a real charge. Keep its tamper-test behavior,
+      // but derive the settlement amount exclusively from the persisted server order.
+      const simulatorReportedAmount =
+        req.body?.amount_paise !== undefined && req.body?.amount_paise !== null
+          ? Number(req.body.amount_paise)
+          : Number(order.final_paise);
+      if (!verifyPaymentAmountPaise(Number(order.final_paise), simulatorReportedAmount)) {
+        db.prepare(
+          `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
+           VALUES (?, 'amount.mismatch', ?, ?, ?)`
+        ).run(
+          Number(order.id),
+          String(order.status),
+          String(order.status),
+          JSON.stringify({ expected: Number(order.final_paise), reported: simulatorReportedAmount, source: 'test_simulator' })
+        );
+        return res.status(400).json({ error: 'Simulated payment amount mismatch detected against server order total.' });
+      }
+      // Never use the browser value to settle, even in test mode.
+      reportedAmount = Number(order.final_paise);
     } else {
       return res.status(503).json({ error: 'A configured Razorpay gateway is required to verify checkout payments.' });
     }
