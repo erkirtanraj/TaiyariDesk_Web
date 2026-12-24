@@ -261,6 +261,10 @@ export function createPhase6Router() {
       | { id: number; author_id: number; title: string; author_email: string; author_name: string }
       | undefined;
     if (!doubt) return res.status(404).json({ error: 'Doubt not found.' });
+    const currentStatus = db.prepare('SELECT status FROM community_doubts WHERE id = ?').get(doubtId) as { status: string };
+    if (currentStatus.status === 'closed' || currentStatus.status === 'deleted') {
+      return res.status(409).json({ error: 'This doubt is closed and no longer accepts answers.' });
+    }
 
     const verified = isStaffUser(req.user) ? 1 : 0;
     const info = db
@@ -386,22 +390,46 @@ export function createPhase6Router() {
     }
   });
 
-  router.post('/admin/doubts/:id/pin', requirePermission(['cms.manage', 'dashboard.view']), (req, res) => {
+  router.post('/admin/doubts/:id/pin', requirePermission(['cms.manage', 'dashboard.view']), (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid doubt id.' });
     const db = getDb();
-    const row = db.prepare('SELECT id, is_pinned FROM community_doubts WHERE id = ?').get(id) as
-      | { id: number; is_pinned: number }
+    const row = db.prepare('SELECT id, is_pinned, title FROM community_doubts WHERE id = ?').get(id) as
+      | { id: number; is_pinned: number; title: string }
       | undefined;
     if (!row) return res.status(404).json({ error: 'Doubt not found.' });
     const nextPin = row.is_pinned ? 0 : 1;
-    db.prepare('UPDATE community_doubts SET is_pinned = ? WHERE id = ?').run(nextPin, id);
+    db.prepare('UPDATE community_doubts SET is_pinned = ?, updated_at = datetime(\'now\') WHERE id = ?').run(nextPin, id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: nextPin ? 'community.doubt.pinned' : 'community.doubt.unpinned',
+      entityType: 'community_doubt',
+      entityId: id,
+      details: row.title.slice(0, 160),
+      ipAddress: getClientIp(req),
+    });
     return res.json({ ok: true, is_pinned: nextPin });
   });
 
-  router.delete('/admin/doubts/:id', requirePermission(['cms.manage', 'dashboard.view']), (req, res) => {
+  router.delete('/admin/doubts/:id', requirePermission(['cms.manage', 'dashboard.view']), (req: AuthedRequest, res) => {
     const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid doubt id.' });
     const db = getDb();
+    const row = db.prepare('SELECT id, title FROM community_doubts WHERE id = ?').get(id) as
+      | { id: number; title: string }
+      | undefined;
+    if (!row) return res.status(404).json({ error: 'Doubt not found.' });
     db.prepare('DELETE FROM community_doubts WHERE id = ?').run(id);
+    logAudit(db, {
+      actorUserId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'community.doubt.deleted',
+      entityType: 'community_doubt',
+      entityId: id,
+      details: row.title.slice(0, 160),
+      ipAddress: getClientIp(req),
+    });
     return res.json({ ok: true });
   });
 
