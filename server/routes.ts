@@ -176,7 +176,7 @@ async function writeAuditLogAsync(params: {
   );
 }
 
-export async function resolveBearerUser(req: AuthedRequest): Promise<AuthUser | null> {
+export async function resolveBearerUserAsync(req: AuthedRequest): Promise<AuthUser | null> {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) return null;
   const rawToken = authHeader.slice(7).trim();
@@ -201,8 +201,35 @@ export async function resolveBearerUser(req: AuthedRequest): Promise<AuthUser | 
   return user;
 }
 
+/**
+ * Synchronous compatibility resolver for legacy route handlers.
+ * New middleware and async routes must use resolveBearerUserAsync().
+ * This remains until all direct synchronous route consumers are migrated.
+ */
+export function resolveBearerUser(req: AuthedRequest): AuthUser | null {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const rawToken = authHeader.slice(7).trim();
+  if (!rawToken) return null;
+  const tokenHash = hashToken(rawToken);
+  const db = getDb();
+  const session = db.prepare(
+    'SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?'
+  ).get(tokenHash) as { user_id: number; expires_at: string } | undefined;
+  if (!session) return null;
+  if (new Date(session.expires_at).getTime() <= Date.now()) {
+    db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
+    return null;
+  }
+  const user = loadUserWithRbac(session.user_id);
+  if (!user || user.status !== 'active') return null;
+  req.user = user;
+  req.sessionTokenHash = tokenHash;
+  return user;
+}
+
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  void resolveBearerUser(req).then((user) => {
+  void resolveBearerUserAsync(req).then((user) => {
     if (!user) return res.status(401).json({ error: 'Authentication required. Please sign in.' });
     return next();
   }).catch(next);
@@ -210,7 +237,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
 
 export function requirePermission(required: string | string[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    void resolveBearerUser(req).then(async (user) => {
+    void resolveBearerUserAsync(req).then(async (user) => {
     if (!user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
