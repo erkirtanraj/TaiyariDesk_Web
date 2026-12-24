@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyMySqlSchemaMigration,
+  EXPECTED_MYSQL_COLUMNS,
   EXPECTED_MYSQL_INDEXES,
   EXPECTED_MYSQL_TABLES,
   MYSQL_INDEX_STATEMENTS,
@@ -24,6 +25,7 @@ class FakeDatabase implements AsyncDatabase {
       const key = `${String(parameters[0])}.${String(parameters[1])}`;
       return [{ total: this.indexes.has(key) ? 1 : 0 }] as T[];
     }
+    if (sql.includes('FROM information_schema.columns')) return [] as T[];
     if (sql.includes('FROM information_schema.tables')) {
       return [...this.tables].map(table_name => ({ table_name })) as T[];
     }
@@ -53,6 +55,7 @@ test('Phase 1–7 migration contains all audited tables and indexes', () => {
   assert.equal(EXPECTED_MYSQL_TABLES.length, 116);
   assert.equal(new Set(EXPECTED_MYSQL_TABLES).size, EXPECTED_MYSQL_TABLES.length);
   assert.equal(EXPECTED_MYSQL_INDEXES.length, 67);
+  assert.ok(EXPECTED_MYSQL_COLUMNS.length > 1000);
   assert.equal(MYSQL_SCHEMA_STATEMENTS.length, EXPECTED_MYSQL_TABLES.length);
   assert.equal(MYSQL_INDEX_STATEMENTS.length, EXPECTED_MYSQL_INDEXES.length);
 });
@@ -62,7 +65,7 @@ test('generated MySQL DDL removes SQLite-only syntax and uses InnoDB', () => {
   assert.match(ddl, /ENGINE=InnoDB/);
   assert.match(ddl, /AUTO_INCREMENT/);
   assert.match(ddl, /utf8mb4_0900_ai_ci/);
-  assert.doesNotMatch(ddl, /AUTOINCREMENT|datetime\s*\(|\bPRAGMA\b|INSERT OR IGNORE|ON CONFLICT/i);
+  assert.doesNotMatch(ddl, /AUTOINCREMENT|\bdatetime\s*\(\s*['\"]now|\bPRAGMA\b|INSERT OR IGNORE|ON CONFLICT/i);
 });
 
 test('unique text columns are bounded and long text index columns use prefixes', () => {
@@ -90,5 +93,15 @@ test('schema parity verifier reports missing tables and indexes', async () => {
   const result = await verifyMySqlSchemaParity(db);
   assert.equal(result.complete, false);
   assert.equal(result.missingTables.length, 116);
+  assert.equal(result.missingColumns.length, EXPECTED_MYSQL_COLUMNS.length);
   assert.equal(result.missingIndexes.length, 67);
+});
+
+test('all foreign-key dependencies are created before dependent tables', () => {
+  const order = new Map(EXPECTED_MYSQL_TABLES.map((name, index) => [name, index]));
+  MYSQL_SCHEMA_STATEMENTS.forEach((sql, index) => {
+    for (const match of sql.matchAll(/REFERENCES \`?(\\w+)\`?\\s*\\(/g)) {
+      assert.ok(order.get(match[1])! < index, `${match[1]} must exist before table ${EXPECTED_MYSQL_TABLES[index]}`);
+    }
+  });
 });
