@@ -1,30 +1,20 @@
-import { DatabaseSync } from 'node:sqlite';
-import { getActiveDatabasePathInfo } from '../db.ts';
-import { createSqliteDatabase } from './sqlite.ts';
+import { getAsyncDb } from './runtime.ts';
 import type { DatabaseExecutor } from './types.ts';
 
 /**
- * Runs an auth/security mutation on a dedicated SQLite connection to the active
- * database file. This isolates transaction ownership from legacy synchronous
- * handlers that still use getDb() and cannot participate in the async adapter
- * mutex. SQLite's file-level write lock serializes this connection with those
- * handlers; the bounded busy timeout lets short writes wait instead of failing
- * immediately.
+ * Runs a short auth/security mutation atomically on the shared SQLite adapter.
+ * The callback must contain database operations only: do not await network I/O,
+ * password hashing, email delivery, or any unrelated asynchronous work inside
+ * the transaction. Hash/verify credentials before entering this boundary.
  *
- * Do not perform network I/O or expensive password hashing inside the callback.
+ * The adapter's FIFO mutex serializes migrated async callers. Legacy synchronous
+ * handlers use the same underlying connection; because this callback is limited
+ * to immediate SQLite operations and their resolved adapter promises, the
+ * transaction completes within the current microtask chain without yielding to
+ * another request handler.
  */
 export async function withAuthTransaction<T>(
   work: (transaction: DatabaseExecutor) => Promise<T>
 ): Promise<T> {
-  const databasePath = getActiveDatabasePathInfo().path;
-  const connection = new DatabaseSync(databasePath);
-  connection.exec('PRAGMA foreign_keys = ON;');
-  connection.exec('PRAGMA busy_timeout = 10000;');
-  const database = createSqliteDatabase(connection);
-
-  try {
-    return await database.transaction(work);
-  } finally {
-    await database.close();
-  }
+  return getAsyncDb().transaction(work);
 }
