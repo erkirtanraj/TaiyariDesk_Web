@@ -12,6 +12,7 @@ import {
   computeAssignmentStatus,
   computeCourseCompletion,
   extractYouTubeEmbedUrl,
+  evaluateLessonCompletion,
   generateCertificateNumber,
   generateCertificatePdf,
   isEnrollmentAccessible,
@@ -1378,9 +1379,9 @@ export function createPhase3Router() {
     const userId = req.user!.id;
     const lessonId = Number(req.params.lessonId);
     const lesson = db
-      .prepare('SELECT id, course_id, duration_seconds, is_preview, is_free FROM lessons WHERE id = ?')
+      .prepare('SELECT id, course_id, duration_seconds, is_preview, is_free, completion_rule, practice_test_id FROM lessons WHERE id = ?')
       .get(lessonId) as
-      | { id: number; course_id: number; duration_seconds: number; is_preview: number; is_free: number }
+      | { id: number; course_id: number; duration_seconds: number; is_preview: number; is_free: number; completion_rule: string; practice_test_id: number | null }
       | undefined;
 
     if (!lesson) {
@@ -1412,9 +1413,14 @@ export function createPhase3Router() {
         }
       | undefined;
 
-    const reportedDelta = Number(req.body?.delta_seconds || 0);
-    const positionSec = Math.max(0, Math.floor(Number(req.body?.watch_position_seconds ?? existing?.watch_position_seconds ?? 0)));
-    const markCompleted = Boolean(req.body?.mark_completed);
+    const reportedDeltaRaw = Number(req.body?.delta_seconds ?? 0);
+    const reportedDelta = Number.isFinite(reportedDeltaRaw) ? reportedDeltaRaw : 0;
+    const dur = Math.max(60, Number(lesson.duration_seconds || 600));
+    const requestedPosition = Number(req.body?.watch_position_seconds ?? existing?.watch_position_seconds ?? 0);
+    const positionSec = Number.isFinite(requestedPosition)
+      ? Math.min(dur, Math.max(0, Math.floor(requestedPosition)))
+      : Number(existing?.watch_position_seconds || 0);
+    const markCompleted = req.body?.mark_completed === true || req.body?.mark_completed === 1 || req.body?.mark_completed === 'true';
 
     const safeDelta = clampWatchDeltaSeconds({
       reportedDeltaSec: reportedDelta,
@@ -1423,13 +1429,30 @@ export function createPhase3Router() {
 
     const newWatched = Number(existing?.watched_seconds || 0) + safeDelta;
     const newMaxPos = Math.max(Number(existing?.max_position_seconds || 0), positionSec);
-    const dur = Math.max(60, Number(lesson.duration_seconds || 600));
-    const computedPct = markCompleted
-      ? 100
-      : Math.min(100, Math.max(Number(existing?.completion_percent || 0), Math.round((newMaxPos / dur) * 100)));
-
-    const nextStatus =
-      markCompleted || existing?.status === 'completed' || computedPct >= 95 ? 'completed' : 'in_progress';
+    const assignmentSubmitted = lesson.completion_rule === 'submit_assignment'
+      ? Boolean(db.prepare(
+          `SELECT 1 as ok FROM assignment_submissions s
+           INNER JOIN assignments a ON a.id = s.assignment_id
+           WHERE a.lesson_id = ? AND a.course_id = ? AND s.user_id = ? LIMIT 1`
+        ).get(lessonId, lesson.course_id, userId))
+      : false;
+    const testPassed = lesson.completion_rule === 'pass_test' && lesson.practice_test_id
+      ? Boolean(db.prepare(
+          'SELECT 1 as ok FROM test_results WHERE test_id = ? AND user_id = ? AND passed = 1 LIMIT 1'
+        ).get(lesson.practice_test_id, userId))
+      : false;
+    const completion = evaluateLessonCompletion({
+      completionRule: lesson.completion_rule,
+      durationSeconds: dur,
+      watchedSeconds: newWatched,
+      maxPositionSeconds: newMaxPos,
+      markCompleted,
+      assignmentSubmitted,
+      testPassed,
+      previouslyCompleted: existing?.status === 'completed',
+    });
+    const computedPct = completion.completionPercent;
+    const nextStatus = completion.completed ? 'completed' : 'in_progress';
     const completedAt =
       nextStatus === 'completed' ? existing?.completed_at || new Date().toISOString() : null;
 
@@ -1455,7 +1478,7 @@ export function createPhase3Router() {
       positionSec,
       newWatched,
       newMaxPos,
-      nextStatus === 'completed' ? 100 : computedPct,
+      computedPct,
       completedAt
     );
 
@@ -1755,18 +1778,23 @@ export function createPhase3Router() {
       )
       .run(assignmentId, userId, submissionText, finalFileName, storedKey, finalMime, finalSize);
 
-    // If linked to a lesson, mark lesson completed upon submission
+    // Assignment submission completes a lesson only when that lesson explicitly uses this rule.
     if (assignment.lesson_id) {
       const lessonId = Number(assignment.lesson_id);
-      db.prepare(
-        `INSERT INTO lesson_progress (user_id, course_id, lesson_id, status, completion_percent, started_at, last_accessed_at, completed_at)
-         VALUES (?, ?, ?, 'completed', 100, datetime('now'), datetime('now'), datetime('now'))
-         ON CONFLICT(user_id, lesson_id) DO UPDATE SET
-           status = 'completed', completion_percent = 100,
-           last_accessed_at = datetime('now'),
-           completed_at = COALESCE(lesson_progress.completed_at, datetime('now'))`
-      ).run(userId, courseId, lessonId);
-      recomputeCourseProgress(userId, courseId, lessonId);
+      const linkedLesson = db
+        .prepare("SELECT id FROM lessons WHERE id = ? AND course_id = ? AND completion_rule = 'submit_assignment'")
+        .get(lessonId, courseId);
+      if (linkedLesson) {
+        db.prepare(
+          `INSERT INTO lesson_progress (user_id, course_id, lesson_id, status, completion_percent, started_at, last_accessed_at, completed_at)
+           VALUES (?, ?, ?, 'completed', 100, datetime('now'), datetime('now'), datetime('now'))
+           ON CONFLICT(user_id, lesson_id) DO UPDATE SET
+             status = 'completed', completion_percent = 100,
+             last_accessed_at = datetime('now'),
+             completed_at = COALESCE(lesson_progress.completed_at, datetime('now'))`
+        ).run(userId, courseId, lessonId);
+        recomputeCourseProgress(userId, courseId, lessonId);
+      }
     }
 
     const created = db.prepare('SELECT * FROM assignment_submissions WHERE id = ?').get(Number(ins.lastInsertRowid));
