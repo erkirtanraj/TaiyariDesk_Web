@@ -46,12 +46,16 @@ Consequently, swapping the connection implementation or changing an environment 
 
 ### 8B — Async database boundary and connection lifecycle
 
-- Introduce typed interfaces for query execution, transactions, health checks and shutdown.
-- Add a SQLite implementation first, preserving existing behaviour while route/service code is moved behind the boundary.
-- Add a MySQL 8 implementation using a supported async driver and a bounded pool.
-- Make database selection explicit (`DB_DIALECT=sqlite|mysql`); fail closed for incomplete MySQL configuration. Never silently fall back from requested MySQL to SQLite.
-- Ensure transaction callbacks use one pinned connection and rollback on every failure path.
-- Add tests for pool limits, acquisition timeout, transaction rollback, shutdown and connection errors.
+- [x] Add typed async query, mutation, transaction, health-check and shutdown contracts in `server/database/types.ts`.
+- [x] Add explicit dialect parsing (`DB_DIALECT=sqlite|mysql`), defaulting to SQLite and rejecting unknown values.
+- [x] Add a MySQL 8 connection pool foundation using `mysql2/promise`, bounded pool/queue/timeouts, utf8mb4, UTC and parameterized execution.
+- [x] Pin transaction callbacks to one acquired connection; commit on success, rollback on failure and always release.
+- [x] Require TLS when `NODE_ENV=production` and MySQL is selected/configured.
+- [x] Add configuration and dialect regression tests.
+- [ ] Add a real MySQL 8 CI service and integration tests in Phase 8E.
+- [ ] Move existing route/service call sites behind this boundary in Phase 8D.
+
+**Important boundary:** this is an adapter foundation only. `server.ts` and existing routes still use synchronous SQLite `getDb()`; setting `DB_DIALECT=mysql` does not switch the application runtime yet. Do not set it in production until Phase 8C/8D is complete.
 
 ### 8C — Schema migrations and data contract
 
