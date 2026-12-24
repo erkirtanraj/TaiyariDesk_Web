@@ -32,3 +32,7 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
 - Staging-only k6 public API profile: `load-tests/public-read-smoke.js`.
 - Architecture, 500k registration capacity boundary, staged load testing and MySQL migration checklist: `docs/SCALABILITY_500K.md`.
 - **Capacity status:** 500k registered students is a target, not a certified capacity. The root Express application still uses SQLite; a production MySQL adapter, shared cache/queue and measured load tests remain prerequisites.
+
+## Phase 8 — MySQL Migration & Production Infrastructure
+- **Phase 8A baseline:** `docs/MYSQL_MIGRATION_PHASE8.md` records the verified SQLite runtime boundary, MySQL 8/InnoDB target contract, compatibility hazards, and gated migration plan.
+- **Current status:** architecture baseline only. The root Express runtime still uses SQLite; MySQL runtime support, schema parity, production cutover and 500k capacity certification are not yet complete.
