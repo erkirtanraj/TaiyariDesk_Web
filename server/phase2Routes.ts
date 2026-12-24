@@ -2117,25 +2117,25 @@ export function createPhase2Router() {
     res.json({ attempts });
   });
 
-  router.put('/admin/tests/:id/leaderboard-settings', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+  router.put('/admin/tests/:id/leaderboard-settings', requirePermission('tests.manage'), async (req: AuthedRequest, res) => {
     const testId = Number(req.params.id);
-    const db = getDb();
+    if (!Number.isSafeInteger(testId) || testId <= 0) return res.status(400).json({ error: 'Invalid test ID.' });
     const isPublic = req.body?.leaderboard_public ? 1 : 0;
     const isFinal = req.body?.leaderboard_finalized ? 1 : 0;
-    db.prepare('UPDATE tests SET leaderboard_public = ?, leaderboard_finalized = ? WHERE id = ?').run(
-      isPublic,
-      isFinal,
-      testId
-    );
-    recomputeTestLeaderboard(testId);
-    logAudit(db, {
-      actorUserId: req.user!.id,
-      actorEmail: req.user!.email,
-      action: 'leaderboard.settings_updated',
-      entityType: 'test',
-      entityId: testId,
-      details: `public=${isPublic}, finalized=${isFinal}`,
-      ipAddress: getClientIp(req),
+    await withAuthTransaction(async (tx) => {
+      await tx.execute(
+        'UPDATE tests SET leaderboard_public = ?, leaderboard_finalized = ? WHERE id = ?',
+        [isPublic, isFinal, testId]
+      );
+      await recomputeTestLeaderboard(tx, testId);
+      await tx.execute(
+        `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user!.id, req.user!.email, 'leaderboard.settings_updated', 'test', String(testId),
+          `public=${isPublic}, finalized=${isFinal}`, getClientIp(req),
+        ]
+      );
     });
     return res.json({ ok: true });
   });
