@@ -339,6 +339,7 @@ export function createPhase7Router() {
         secondsUntilStart: timing.secondsUntilStart,
         secondsUntilEnd: timing.secondsUntilEnd,
         total_display_participants: Number(row.estimated_participants || 0) + Number(row.registered_count || 0),
+        remaining_slots: Math.max(0, Number(row.max_participants || 500) - Number(row.registered_count || 0)),
         is_registered: isRegistered,
         has_access: hasAccess,
         my_attempt_id: myAttemptId,
@@ -866,9 +867,18 @@ export function createPhase7Router() {
     const prizeXp = Math.max(50, Math.min(1000, Number(req.body?.prize_xp) || 150));
     const startsAt = String(req.body?.starts_at || '').trim();
     const endsAt = String(req.body?.ends_at || '').trim();
+    const startsAtMs = Date.parse(startsAt);
+    const endsAtMs = Date.parse(endsAt);
+    const maxParticipants = req.body?.max_participants === undefined ? 500 : Number(req.body.max_participants);
 
     if (!testId || titleEn.length < 3 || !startsAt || !endsAt) {
       return res.status(400).json({ error: 'Test, title, start time, and end time are required.' });
+    }
+    if (!Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs) || endsAtMs <= startsAtMs) {
+      return res.status(400).json({ error: 'Battle end time must be a valid date after its start time.' });
+    }
+    if (!Number.isSafeInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 100000) {
+      return res.status(400).json({ error: 'Participant limit must be a whole number between 2 and 100000.' });
     }
     const testRow = db.prepare('SELECT id, exam_id, test_series_id FROM tests WHERE id = ?').get(testId) as
       | { id: number; exam_id: number; test_series_id: number | null }
@@ -880,9 +890,9 @@ export function createPhase7Router() {
       .prepare(
         `INSERT INTO live_battles (
            test_id, test_series_id, exam_id, slug, title_en, title_hi,
-           description_en, description_hi, access_tier, difficulty, prize_xp,
+           description_en, description_hi, access_tier, difficulty, prize_xp, max_participants,
            starts_at, ends_at, is_featured, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`
       )
       .run(
         testRow.id,
@@ -896,6 +906,7 @@ export function createPhase7Router() {
         accessTier,
         difficulty,
         prizeXp,
+        maxParticipants,
         new Date(startsAt).toISOString(),
         new Date(endsAt).toISOString(),
         req.body?.is_featured ? 1 : 0,
