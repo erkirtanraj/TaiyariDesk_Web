@@ -4,6 +4,7 @@ import {
   buildWeakTopicPlan,
   computeStudyStreak,
   detectMediaMagicBytes,
+  decodeBase64Upload,
   gradeCurrentAffairsQuiz,
   sanitizeUploadedStorageName,
 } from './phase5Engine.ts';
@@ -105,4 +106,16 @@ test('gradeCurrentAffairsQuiz scores answers case-insensitively', () => {
   assert.equal(graded.details[1].isCorrect, false);
   assert.equal(graded.details[2].isCorrect, false);
   assert.equal(graded.details[2].selected, '');
+});
+
+test('decodeBase64Upload strictly validates base64, data URLs, and decoded size', () => {
+  const payload = Buffer.from('safe upload payload');
+  const encoded = payload.toString('base64');
+  assert.deepEqual(decodeBase64Upload(encoded, 100), { ok: true, buffer: payload });
+  assert.deepEqual(decodeBase64Upload(`data:application/pdf;base64,${encoded}`, 100), { ok: true, buffer: payload });
+  assert.equal(decodeBase64Upload('%%%not-base64%%%', 100).ok, false);
+  assert.equal(decodeBase64Upload('YWJjZA', 100).ok, false);
+  assert.equal(decodeBase64Upload('', 100).ok, false);
+  assert.equal(decodeBase64Upload(Buffer.alloc(20).toString('base64'), 10).ok, false);
+  assert.equal(decodeBase64Upload(42, 100).ok, false);
 });
