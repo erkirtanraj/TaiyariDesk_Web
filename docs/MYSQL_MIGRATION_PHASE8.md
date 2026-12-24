@@ -59,10 +59,10 @@ Consequently, swapping the connection implementation or changing an environment 
 
 ### 8C — Schema migrations and data contract
 
-- [x] Audited all seven SQLite schema initializers and captured 116 application tables and 67 declared/runtime indexes.
+- [x] Audited all seven SQLite schema initializers and captured 116 application tables, 1,095 columns and 67 declared/runtime indexes.
 - [x] Added an ordered schema-only migration (`0001_phase1_to_phase7_schema`) with InnoDB, utf8mb4, explicit collation, generated IDs, timestamp defaults and MySQL-compatible text/index handling.
 - [x] Added `schema_migrations` tracking and retry-safe DDL application. MySQL DDL is not falsely wrapped in a transaction because MySQL implicitly commits DDL.
-- [x] Added `information_schema` table/index parity verification.
+- [x] Added `information_schema` table/column/index parity verification and dependency-ordered table creation.
 - [x] Added fake-adapter tests for coverage, dialect cleanup, idempotent application and parity reporting.
 - [x] Added explicit operator command: `npm run db:migrate:mysql`.
 - [ ] Run the migration and full application suite against a real MySQL 8 instance in Phase 8E.
