@@ -31,7 +31,7 @@ export function validatePayoutSettlement(params: {
   status: string;
   reference: string;
 }): { valid: boolean; reason?: string } {
-  if (params.status !== 'requested') return { valid: false, reason: 'Only requested payouts can be settled.' };
+  if (!['pending', 'approved', 'requested'].includes(params.status)) return { valid: false, reason: 'Only pending or approved payouts can be settled.' };
   if (!Number.isSafeInteger(params.payoutAmountPaise) || params.payoutAmountPaise <= 0
     || params.ledgerAmountPaise !== params.payoutAmountPaise) {
     return { valid: false, reason: 'Payout ledger total does not match the payout amount.' };
