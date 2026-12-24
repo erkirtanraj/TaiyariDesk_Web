@@ -37,6 +37,7 @@ import {
   type AuthedRequest,
 } from './routes.ts';
 import { sanitizeSlug, sanitizeUrl } from './security.ts';
+import { decodeBase64Upload } from './phase5Engine.ts';
 import {
   checkPaidMaterialEntitlement,
   incrementMaterialEntitlementDownload,
@@ -1748,8 +1749,12 @@ export function createPhase3Router() {
     let finalSize = 0;
 
     if (rawFileBase64) {
-      const cleanedB64 = rawFileBase64.replace(/^data:[^;]+;base64,/, '');
-      const buf = Buffer.from(cleanedB64, 'base64');
+      const decoded = decodeBase64Upload(rawFileBase64, 5 * 1024 * 1024);
+      if (!decoded.ok) {
+        const tooLarge = decoded.error.includes('exceeds');
+        return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Submission file must be 5 MB or smaller.' : decoded.error });
+      }
+      const buf = decoded.buffer;
       const check = validateProtectedFileUpload({
         fileName: rawFileName || 'submission.pdf',
         mimeType: rawMime,
@@ -1765,7 +1770,7 @@ export function createPhase3Router() {
       storedKey = `assignments/${randName}`;
       const absTarget = resolveSafeVaultPath(PRIVATE_VAULT_ROOT, storedKey);
       if (!absTarget) return res.status(400).json({ error: 'Unsafe storage key.' });
-      fs.writeFileSync(absTarget, buf);
+      fs.writeFileSync(absTarget, buf, { flag: 'wx', mode: 0o600 });
       finalFileName = rawFileName || randName;
       finalMime = rawMime;
       finalSize = buf.length;
@@ -2789,8 +2794,12 @@ export function createPhase3Router() {
 
       let pdfBuffer: Buffer;
       if (rawBase64) {
-        const cleaned = rawBase64.replace(/^data:[^;]+;base64,/, '');
-        pdfBuffer = Buffer.from(cleaned, 'base64');
+        const decoded = decodeBase64Upload(rawBase64, 5 * 1024 * 1024);
+        if (!decoded.ok) {
+          const tooLarge = decoded.error.includes('exceeds');
+          return res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'PDF must be 5 MB or smaller.' : decoded.error });
+        }
+        pdfBuffer = decoded.buffer;
       } else {
         return res.status(400).json({ error: 'Please select a valid PDF file to upload.' });
       }
@@ -2811,7 +2820,7 @@ export function createPhase3Router() {
       const storedKey = `materials/${storedFileName}`;
       const absTarget = resolveSafeVaultPath(PRIVATE_VAULT_ROOT, storedKey);
       if (!absTarget) return res.status(400).json({ error: 'Failed to generate safe vault path.' });
-      fs.writeFileSync(absTarget, pdfBuffer);
+      fs.writeFileSync(absTarget, pdfBuffer, { flag: 'wx', mode: 0o600 });
 
       const ins = db
         .prepare(
