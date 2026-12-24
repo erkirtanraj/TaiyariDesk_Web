@@ -105,14 +105,17 @@ export function finalizeAttemptSubmission(
   ipAddress = '127.0.0.1'
 ): Record<string, unknown> {
   const db = getDb();
-
-  // Idempotent guard: return existing stored result if already submitted
-  const existingResult = db
-    .prepare('SELECT * FROM test_results WHERE attempt_id = ?')
-    .get(attemptId) as Record<string, unknown> | undefined;
-  if (existingResult) {
-    return existingResult;
-  }
+  // Lock the attempt before reading answers so answer saves cannot race final scoring.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Idempotent guard: return the committed result if another submit already won.
+    const existingResult = db
+      .prepare('SELECT * FROM test_results WHERE attempt_id = ?')
+      .get(attemptId) as Record<string, unknown> | undefined;
+    if (existingResult) {
+      db.exec('COMMIT');
+      return existingResult;
+    }
 
   const attempt = db
     .prepare('SELECT * FROM test_attempts WHERE id = ?')
@@ -173,9 +176,7 @@ export function finalizeAttemptSubmission(
   const effectiveEndMs = mode === 'auto_submitted' ? Math.min(Date.now(), deadlineMs) : Math.min(Date.now(), deadlineMs);
   const timeTaken = Math.max(1, Math.min(testRow.duration_seconds, Math.round((effectiveEndMs - startedMs) / 1000)));
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    // Re-check inside transaction for strict idempotency under concurrency
+    // Re-check inside the same transaction for strict idempotency under concurrency
     const raceCheck = db
       .prepare('SELECT * FROM test_results WHERE attempt_id = ?')
       .get(attemptId) as Record<string, unknown> | undefined;
@@ -796,51 +797,66 @@ export function createPhase2Router() {
       : 'not_answered';
     const timeSpent = Math.max(0, Math.min(7200, Number(req.body?.time_spent_seconds || 0)));
 
-    const attempt = db
-      .prepare('SELECT id, test_id, user_id, status, server_deadline_at FROM test_attempts WHERE id = ?')
-      .get(attemptId) as
-      | { id: number; test_id: number; user_id: number; status: string; server_deadline_at: string }
-      | undefined;
+    // Serialize answer writes with final submission. Re-read state after acquiring the write lock.
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const attempt = db
+        .prepare('SELECT id, test_id, user_id, status, server_deadline_at FROM test_attempts WHERE id = ?')
+        .get(attemptId) as
+        | { id: number; test_id: number; user_id: number; status: string; server_deadline_at: string }
+        | undefined;
 
-    if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
-    if (attempt.user_id !== req.user!.id) {
-      return res.status(403).json({ error: 'Unauthorized attempt modification.' });
-    }
-    if (attempt.status !== 'in_progress') {
-      return res.status(409).json({ error: 'Attempt is already submitted.', status: attempt.status });
-    }
+      if (!attempt) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'Attempt not found.' });
+      }
+      if (attempt.user_id !== req.user!.id) {
+        db.exec('ROLLBACK');
+        return res.status(403).json({ error: 'Unauthorized attempt modification.' });
+      }
+      if (attempt.status !== 'in_progress') {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Attempt is already submitted.', status: attempt.status });
+      }
 
-    if (isAttemptExpired(attempt.server_deadline_at)) {
-      finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
-      return res.status(409).json({
-        error: 'Time expired. Your examination has been automatically submitted.',
-        expired: true,
+      if (isAttemptExpired(attempt.server_deadline_at)) {
+        db.exec('ROLLBACK');
+        finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+        return res.status(409).json({
+          error: 'Time expired. Your examination has been automatically submitted.',
+          expired: true,
+        });
+      }
+
+      // Verify question belongs to this test
+      const validQ = db
+        .prepare('SELECT id FROM test_questions WHERE test_id = ? AND question_id = ?')
+        .get(attempt.test_id, questionId);
+      if (!validQ) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ error: 'Question does not belong to this examination.' });
+      }
+
+      db.prepare(`
+        INSERT INTO test_attempt_answers (attempt_id, question_id, selected_answer, palette_status, time_spent_seconds, updated_at)
+        VALUES (?, ?, ?, ?, ?, datetime('now'))
+        ON CONFLICT(attempt_id, question_id) DO UPDATE SET
+          selected_answer = excluded.selected_answer,
+          palette_status = excluded.palette_status,
+          time_spent_seconds = excluded.time_spent_seconds,
+          updated_at = datetime('now')
+      `).run(attemptId, questionId, selectedAnswer, paletteStatus, timeSpent);
+
+      db.exec('COMMIT');
+      return res.json({
+        ok: true,
+        server_now: new Date().toISOString(),
+        remaining_seconds: computeRemainingSeconds(attempt.server_deadline_at),
       });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw err;
     }
-
-    // Verify question belongs to this test
-    const validQ = db
-      .prepare('SELECT id FROM test_questions WHERE test_id = ? AND question_id = ?')
-      .get(attempt.test_id, questionId);
-    if (!validQ) {
-      return res.status(400).json({ error: 'Question does not belong to this examination.' });
-    }
-
-    db.prepare(`
-      INSERT INTO test_attempt_answers (attempt_id, question_id, selected_answer, palette_status, time_spent_seconds, updated_at)
-      VALUES (?, ?, ?, ?, ?, datetime('now'))
-      ON CONFLICT(attempt_id, question_id) DO UPDATE SET
-        selected_answer = excluded.selected_answer,
-        palette_status = excluded.palette_status,
-        time_spent_seconds = excluded.time_spent_seconds,
-        updated_at = datetime('now')
-    `).run(attemptId, questionId, selectedAnswer, paletteStatus, timeSpent);
-
-    return res.json({
-      ok: true,
-      server_now: new Date().toISOString(),
-      remaining_seconds: computeRemainingSeconds(attempt.server_deadline_at),
-    });
   });
 
   // Idempotent Transactional Exam Submission
