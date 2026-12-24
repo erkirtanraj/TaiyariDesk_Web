@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import express, { type Response } from 'express';
 import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
+import { getAsyncDb } from './database/runtime.ts';
+import { withAuthTransaction } from './database/authTransaction.ts';
 import { createPersistentRateLimiter } from './security.ts';
 import {
   checkReferralEligibility,
@@ -1664,32 +1666,23 @@ export function createPhase4Router() {
     const orderSeq = (db.prepare('SELECT COUNT(*) as c FROM orders').get() as { c: number }).c + 1;
     const orderNumber = generateOrderNumber(orderSeq);
 
-    // Create gateway order on Razorpay API when real keys are present, else server-generated test order ID
+    // Create gateway order on Razorpay API when real keys are present, else server-generated test order ID.
     let gatewayOrderId = `order_TDTEST_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     if (gw.hasRealKeys && finalPaise > 0) {
       try {
         const authHeader = Buffer.from(`${gw.keyId}:${gw.effectiveKeySecret}`).toString('base64');
         const rzpResp = await fetch('https://api.razorpay.com/v1/orders', {
           method: 'POST',
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            'Content-Type': 'application/json',
-          },
+          headers: { Authorization: `Basic ${authHeader}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            amount: finalPaise,
-            currency: 'INR',
-            receipt: orderNumber,
-            notes: {
-              taiyaridesk_order: orderNumber,
-              user_id: String(userId),
-            },
+            amount: finalPaise, currency: 'INR', receipt: orderNumber,
+            notes: { taiyaridesk_order: orderNumber, user_id: String(userId) },
           }),
+          signal: AbortSignal.timeout(10000),
         });
-        const rzpJson = (await rzpResp.json()) as { id?: string; error?: { description?: string } };
+        const rzpJson = await rzpResp.json() as { id?: string; error?: { description?: string } };
         if (!rzpResp.ok || !rzpJson.id) {
-          return res.status(502).json({
-            error: rzpJson.error?.description || 'Unable to create Razorpay order. Please retry.',
-          });
+          return res.status(502).json({ error: rzpJson.error?.description || 'Unable to create Razorpay order. Please retry.' });
         }
         gatewayOrderId = rzpJson.id;
       } catch {
@@ -1697,85 +1690,95 @@ export function createPhase4Router() {
       }
     }
 
-    db.exec('BEGIN IMMEDIATE');
+    let orderId = 0;
+    let createdOrder: Record<string, unknown> | undefined;
     try {
-      const ordIns = db
-        .prepare(
+      const persisted = await withAuthTransaction(async (tx) => {
+        if (cleanIdem) {
+          const duplicate = (await tx.query<Record<string, unknown>>(
+            `SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ?
+             AND status IN ('pending', 'payment_processing') LIMIT 1`,
+            [userId, cleanIdem]
+          ))[0];
+          if (duplicate) return { kind: 'duplicate' as const, order: duplicate };
+        }
+
+        const orderInsert = await tx.execute(
           `INSERT INTO orders
            (order_number, user_id, status, currency, original_paise, discount_paise, taxable_paise,
             cgst_paise, sgst_paise, igst_paise, tax_paise, wallet_applied_paise, final_paise,
             coupon_id, coupon_code, gateway_order_id, billing_name, billing_address, billing_state,
             billing_pin, billing_gstin, idempotency_key)
-           VALUES (?, ?, 'payment_processing', 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          orderNumber,
-          userId,
-          cartState.summary.original_paise,
-          cartState.summary.discount_paise,
-          cartState.summary.taxable_paise,
-          cartState.summary.cgst_paise,
-          cartState.summary.sgst_paise,
-          cartState.summary.igst_paise,
-          cartState.summary.tax_paise,
-          cartState.summary.wallet_applied_paise,
-          finalPaise,
-          cartState.summary.applied_coupon_code ? cartState.couponId : null,
-          cartState.summary.applied_coupon_code || '',
-          gatewayOrderId,
-          String(billing_name || req.user!.name).trim().slice(0, 140),
-          String(billing_address || '').trim().slice(0, 260),
-          String(billing_state || '').trim().toUpperCase().slice(0, 30),
-          String(billing_pin || '').trim().slice(0, 12),
-          String(billing_gstin || '').trim().toUpperCase().slice(0, 20),
-          cleanIdem || null
+           VALUES (?, ?, 'payment_processing', 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            orderNumber, userId, cartState.summary.original_paise, cartState.summary.discount_paise,
+            cartState.summary.taxable_paise, cartState.summary.cgst_paise, cartState.summary.sgst_paise,
+            cartState.summary.igst_paise, cartState.summary.tax_paise, cartState.summary.wallet_applied_paise,
+            finalPaise, cartState.summary.applied_coupon_code ? cartState.couponId : null,
+            cartState.summary.applied_coupon_code || '', gatewayOrderId,
+            String(billing_name || req.user!.name).trim().slice(0, 140),
+            String(billing_address || '').trim().slice(0, 260),
+            String(billing_state || '').trim().toUpperCase().slice(0, 30),
+            String(billing_pin || '').trim().slice(0, 12),
+            String(billing_gstin || '').trim().toUpperCase().slice(0, 20),
+            cleanIdem || null,
+          ]
         );
-      const orderId = Number(ordIns.lastInsertRowid);
+        const insertedOrderId = orderInsert.insertId;
 
-      const insItem = db.prepare(
-        `INSERT INTO order_items
-         (order_id, product_type, product_id, title_en, title_hi, quantity, unit_price_paise,
-          original_paise, discount_paise, taxable_paise, tax_rate_bps, cgst_paise, sgst_paise,
-          igst_paise, tax_paise, final_paise, validity_days)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const it of cartState.summary.items) {
-        insItem.run(
-          orderId,
-          it.product_type,
-          it.product_id,
-          it.title_en,
-          it.title_hi,
-          it.quantity,
-          it.unit_price_paise,
-          it.original_paise,
-          it.discount_paise,
-          it.taxable_paise,
-          it.tax_rate_bps,
-          it.cgst_paise,
-          it.sgst_paise,
-          it.igst_paise,
-          it.tax_paise,
-          it.final_paise,
-          it.validity_days ?? null
-        );
-      }
+        for (const item of cartState.summary.items) {
+          await tx.execute(
+            `INSERT INTO order_items
+             (order_id, product_type, product_id, title_en, title_hi, quantity, unit_price_paise,
+              original_paise, discount_paise, taxable_paise, tax_rate_bps, cgst_paise, sgst_paise,
+              igst_paise, tax_paise, final_paise, validity_days)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              insertedOrderId, item.product_type, item.product_id, item.title_en, item.title_hi,
+              item.quantity, item.unit_price_paise, item.original_paise, item.discount_paise,
+              item.taxable_paise, item.tax_rate_bps, item.cgst_paise, item.sgst_paise,
+              item.igst_paise, item.tax_paise, item.final_paise, item.validity_days ?? null,
+            ]
+          );
+        }
 
-      const payIns = db
-        .prepare(
+        const paymentInsert = await tx.execute(
           `INSERT INTO payments
            (order_id, user_id, gateway, gateway_mode, gateway_order_id, amount_paise, currency, status)
-           VALUES (?, ?, 'razorpay', ?, ?, ?, 'INR', 'created')`
-        )
-        .run(orderId, userId, gw.mode, gatewayOrderId, finalPaise);
-      const paymentId = Number(payIns.lastInsertRowid);
+           VALUES (?, ?, 'razorpay', ?, ?, ?, 'INR', 'created')`,
+          [insertedOrderId, userId, gw.mode, gatewayOrderId, finalPaise]
+        );
+        await tx.execute(
+          `INSERT INTO payment_events (payment_id, order_id, event_type, from_status, to_status, details_json)
+           VALUES (?, ?, 'order.created', '', 'created', ?)`,
+          [
+            paymentInsert.insertId, insertedOrderId,
+            JSON.stringify({ gateway_order_id: gatewayOrderId, amount_paise: finalPaise }),
+          ]
+        );
+        const order = (await tx.query<Record<string, unknown>>(
+          'SELECT * FROM orders WHERE id = ?', [insertedOrderId]
+        ))[0];
+        return { kind: 'created' as const, orderId: insertedOrderId, order };
+      });
 
-      db.prepare(
-        `INSERT INTO payment_events (payment_id, order_id, event_type, from_status, to_status, details_json)
-         VALUES (?, ?, 'order.created', '', 'created', ?)`
-      ).run(paymentId, orderId, JSON.stringify({ gateway_order_id: gatewayOrderId, amount_paise: finalPaise }));
-
-      db.exec('COMMIT');
+      if (persisted.kind === 'duplicate') {
+        const duplicate = persisted.order;
+        return res.json({
+          order: duplicate,
+          razorpay: {
+            keyId: gw.hasRealKeys ? gw.keyId : 'rzp_test_simulator',
+            orderId: duplicate.gateway_order_id,
+            amountPaise: duplicate.final_paise,
+            currency: 'INR', mode: gw.mode, simulatorMode: gw.simulatorAvailable,
+          },
+        });
+      }
+      orderId = persisted.orderId;
+      createdOrder = persisted.order;
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to create checkout order.' });
+    }
 
       // Handle 100%-covered order (wallet or 100% coupon resulting in ₹0 payable)
       if (finalPaise === 0) {
@@ -1798,9 +1801,9 @@ export function createPhase4Router() {
         });
       }
 
-      const createdOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+      const orderForResponse = createdOrder;
       return res.status(201).json({
-        order: createdOrder,
+        order: orderForResponse,
         razorpay: {
           keyId: gw.hasRealKeys ? gw.keyId : 'rzp_test_simulator',
           orderId: gatewayOrderId,
@@ -1814,10 +1817,6 @@ export function createPhase4Router() {
           },
         },
       });
-    } catch (err) {
-      db.exec('ROLLBACK');
-      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to create checkout order.' });
-    }
   });
 
   router.post('/checkout/verify-payment', requireAuth, async (req: AuthedRequest, res) => {
@@ -1828,9 +1827,9 @@ export function createPhase4Router() {
     const signature = String(razorpay_signature || '');
 
     const db = getDb();
-    const order = db
-      .prepare('SELECT * FROM orders WHERE gateway_order_id = ? AND user_id = ?')
-      .get(orderId, req.user!.id) as Record<string, unknown> | undefined;
+    const order = (await getAsyncDb().query<Record<string, unknown>>(
+      'SELECT * FROM orders WHERE gateway_order_id = ? AND user_id = ?', [orderId, req.user!.id]
+    ))[0];
 
     if (!order) {
       return res.status(404).json({ error: 'Matching checkout order not found for this account.' });
@@ -1844,10 +1843,13 @@ export function createPhase4Router() {
     });
 
     if (!sigOk) {
-      db.prepare(
-        `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
-         VALUES (?, 'signature.rejected', ?, ?, ?)`
-      ).run(Number(order.id), String(order.status), String(order.status), JSON.stringify({ reason: 'invalid_hmac' }));
+      await withAuthTransaction(async (tx) => {
+        await tx.execute(
+          `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
+           VALUES (?, 'signature.rejected', ?, ?, ?)`,
+          [Number(order.id), String(order.status), String(order.status), JSON.stringify({ reason: 'invalid_hmac' })]
+        );
+      });
       return res.status(400).json({ error: 'Payment signature verification failed. Entitlements were not unlocked.' });
     }
 
@@ -1893,15 +1895,16 @@ export function createPhase4Router() {
           ? Number(req.body.amount_paise)
           : Number(order.final_paise);
       if (!verifyPaymentAmountPaise(Number(order.final_paise), simulatorReportedAmount)) {
-        db.prepare(
-          `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
-           VALUES (?, 'amount.mismatch', ?, ?, ?)`
-        ).run(
-          Number(order.id),
-          String(order.status),
-          String(order.status),
-          JSON.stringify({ expected: Number(order.final_paise), reported: simulatorReportedAmount, source: 'test_simulator' })
-        );
+        await withAuthTransaction(async (tx) => {
+          await tx.execute(
+            `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
+             VALUES (?, 'amount.mismatch', ?, ?, ?)`,
+            [
+              Number(order.id), String(order.status), String(order.status),
+              JSON.stringify({ expected: Number(order.final_paise), reported: simulatorReportedAmount, source: 'test_simulator' }),
+            ]
+          );
+        });
         return res.status(400).json({ error: 'Simulated payment amount mismatch detected against server order total.' });
       }
       // Never use the browser value to settle, even in test mode.
@@ -1911,15 +1914,16 @@ export function createPhase4Router() {
     }
 
     if (!verifyPaymentAmountPaise(Number(order.final_paise), reportedAmount)) {
-      db.prepare(
-        `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
-         VALUES (?, 'amount.mismatch', ?, ?, ?)`
-      ).run(
-        Number(order.id),
-        String(order.status),
-        String(order.status),
-        JSON.stringify({ expected: Number(order.final_paise), reported: reportedAmount, source: 'razorpay_api' })
-      );
+      await withAuthTransaction(async (tx) => {
+        await tx.execute(
+          `INSERT INTO payment_events (order_id, event_type, from_status, to_status, details_json)
+           VALUES (?, 'amount.mismatch', ?, ?, ?)`,
+          [
+            Number(order.id), String(order.status), String(order.status),
+            JSON.stringify({ expected: Number(order.final_paise), reported: reportedAmount, source: 'razorpay_api' }),
+          ]
+        );
+      });
       return res.status(400).json({ error: 'Payment amount mismatch detected against Razorpay payment details.' });
     }
 
