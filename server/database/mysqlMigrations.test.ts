@@ -103,7 +103,7 @@ test('schema parity verifier reports missing tables and indexes', async () => {
 test('all foreign-key dependencies are created before dependent tables', () => {
   const order = new Map(EXPECTED_MYSQL_TABLES.map((name, index) => [name, index]));
   MYSQL_SCHEMA_STATEMENTS.forEach((sql, index) => {
-    for (const match of sql.matchAll(/REFERENCES \`?(\\w+)\`?\\s*\\(/g)) {
+    for (const match of sql.matchAll(/REFERENCES `?(\w+)`?\s*\(/g)) {
       assert.ok(order.get(match[1])! < index, `${match[1]} must exist before table ${EXPECTED_MYSQL_TABLES[index]}`);
     }
   });
