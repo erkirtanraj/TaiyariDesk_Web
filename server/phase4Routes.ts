@@ -1817,10 +1817,6 @@ export function createPhase4Router() {
           },
         },
       });
-    } catch (err) {
-      db.exec('ROLLBACK');
-      return res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to create checkout order.' });
-    }
   });
 
   router.post('/checkout/verify-payment', requireAuth, async (req: AuthedRequest, res) => {
