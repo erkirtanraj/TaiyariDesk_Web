@@ -39,7 +39,7 @@ class FakeDatabase implements AsyncDatabase {
   }
   async execute(sql: string, parameters: readonly SqlParameter[] = []): Promise<MutationResult> {
     this.executed.push(sql);
-    const table = sql.match(/CREATE TABLE IF NOT EXISTS \`([^\`]+)\`/i);
+    const table = sql.match(/CREATE TABLE IF NOT EXISTS `?([A-Za-z0-9_]+)`?/i);
     if (table) this.tables.add(table[1]);
     const index = sql.match(/CREATE (?:UNIQUE )?INDEX \`([^\`]+)\` ON \`([^\`]+)\`/i);
     if (index) this.indexes.add(`${index[2]}.${index[1]}`);
