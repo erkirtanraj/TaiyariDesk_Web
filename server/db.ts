@@ -111,6 +111,13 @@ function ensureRateLimitAndPerfIndexes(db: DatabaseSync): void {
     'CREATE INDEX IF NOT EXISTS idx_community_doubts_status_created ON community_doubts(status, created_at DESC)',
     'CREATE INDEX IF NOT EXISTS idx_live_battle_reg_user ON live_battle_registrations(user_id, battle_id)',
     'CREATE INDEX IF NOT EXISTS idx_flashcard_progress_user ON flashcard_progress(user_id, next_review_date)',
+    'CREATE INDEX IF NOT EXISTS idx_test_results_user_test_created ON test_results(user_id, test_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_test_results_test_score_time ON test_results(test_id, final_score DESC, time_taken_seconds ASC)',
+    'CREATE INDEX IF NOT EXISTS idx_live_battle_registrations_battle ON live_battle_registrations(battle_id, registered_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_study_activity_date_user ON student_study_activity(activity_date DESC, user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_doubt_answers_author ON community_doubt_answers(author_id)',
+    'CREATE INDEX IF NOT EXISTS idx_user_roles_role_user ON user_roles(role_id, user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_test_questions_test_order ON test_questions(test_id, sort_order, id)',
   ];
   for (const sql of safeIndexSql) {
     try {
@@ -174,15 +181,51 @@ export const sqliteRateLimitStore = {
   },
 };
 
+export interface SqlitePerformanceConfig {
+  busyTimeoutMs: number;
+  cacheSizeKiB: number;
+  mmapSizeBytes: number;
+  walAutoCheckpointPages: number;
+  journalSizeLimitBytes: number;
+}
+
+function boundedInteger(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) return fallback;
+  return Math.max(min, Math.min(max, parsed));
+}
+
+/** Apply bounded, environment-configurable SQLite settings for the single-process development/runtime mode. */
+export function configureSqliteConnection(
+  db: DatabaseSync,
+  env: NodeJS.ProcessEnv = process.env
+): SqlitePerformanceConfig {
+  const config: SqlitePerformanceConfig = {
+    busyTimeoutMs: boundedInteger(env.SQLITE_BUSY_TIMEOUT_MS, 10_000, 1_000, 60_000),
+    cacheSizeKiB: boundedInteger(env.SQLITE_CACHE_SIZE_KIB, 64 * 1024, 8 * 1024, 256 * 1024),
+    mmapSizeBytes: boundedInteger(env.SQLITE_MMAP_SIZE_BYTES, 256 * 1024 * 1024, 0, 1024 * 1024 * 1024),
+    walAutoCheckpointPages: boundedInteger(env.SQLITE_WAL_AUTOCHECKPOINT_PAGES, 2_000, 100, 20_000),
+    journalSizeLimitBytes: boundedInteger(env.SQLITE_JOURNAL_SIZE_LIMIT_BYTES, 64 * 1024 * 1024, 1024 * 1024, 512 * 1024 * 1024),
+  };
+
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec(`PRAGMA busy_timeout = ${config.busyTimeoutMs};`);
+  db.exec(`PRAGMA cache_size = -${config.cacheSizeKiB};`);
+  db.exec(`PRAGMA mmap_size = ${config.mmapSizeBytes};`);
+  db.exec(`PRAGMA wal_autocheckpoint = ${config.walAutoCheckpointPages};`);
+  db.exec(`PRAGMA journal_size_limit = ${config.journalSizeLimitBytes};`);
+  db.exec('PRAGMA temp_store = MEMORY;');
+  return config;
+}
+
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
   const { path: dbPath } = getActiveDatabasePathInfo();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA synchronous = NORMAL;');
-  db.exec('PRAGMA busy_timeout = 5000;');
+  configureSqliteConnection(db);
   initializeSchema(db);
   seedDatabase(db);
   initializePhase2Schema(db);

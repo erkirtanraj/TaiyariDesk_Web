@@ -25,3 +25,10 @@ Bilingual (English & Hindi) Competitive Examination Preparation Platform coverin
   ```bash
   npx --yes tsx --test server/*.test.ts src/lib/i18n.test.ts
   ```
+
+## Phase 7 — Performance & Scalability Readiness
+- SQLite single-process performance tuning and hot-path composite indexes: `server/db.ts`.
+- Bounded configuration regression tests: `server/db.performance.test.ts`.
+- Staging-only k6 public API profile: `load-tests/public-read-smoke.js`.
+- Architecture, 500k registration capacity boundary, staged load testing and MySQL migration checklist: `docs/SCALABILITY_500K.md`.
+- **Capacity status:** 500k registered students is a target, not a certified capacity. The root Express application still uses SQLite; a production MySQL adapter, shared cache/queue and measured load tests remain prerequisites.
