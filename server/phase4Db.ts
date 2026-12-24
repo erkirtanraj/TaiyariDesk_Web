@@ -507,23 +507,7 @@ export function initializePhase4Schema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_instructor_earnings_user_status ON instructor_earnings(instructor_user_id, status, available_at);
 
-    -- 24. Payout batches and immutable settlement references.
-    CREATE TABLE IF NOT EXISTS instructor_payouts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      instructor_user_id INTEGER NOT NULL,
-      amount_paise INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'requested',
-      payout_reference TEXT DEFAULT '',
-      payment_method TEXT DEFAULT '',
-      admin_note TEXT DEFAULT '',
-      requested_at TEXT NOT NULL DEFAULT (datetime('now')),
-      processed_at TEXT DEFAULT NULL,
-      processed_by INTEGER DEFAULT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      FOREIGN KEY (instructor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
-      FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
-    );
+    -- 24. Payout items attach immutable earning rows to the existing Phase 7 instructor_payouts table.
     CREATE TABLE IF NOT EXISTS instructor_payout_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       payout_id INTEGER NOT NULL,
@@ -532,7 +516,8 @@ export function initializePhase4Schema(db: DatabaseSync): void {
       FOREIGN KEY (payout_id) REFERENCES instructor_payouts(id) ON DELETE RESTRICT,
       FOREIGN KEY (earning_id) REFERENCES instructor_earnings(id) ON DELETE RESTRICT
     );
-    CREATE INDEX IF NOT EXISTS idx_instructor_payouts_user_status ON instructor_payouts(instructor_user_id, status, requested_at);
+    CREATE INDEX IF NOT EXISTS idx_instructor_payout_items_payout ON instructor_payout_items(payout_id);
+
   `);
 }
 
