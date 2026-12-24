@@ -381,7 +381,7 @@ export function createApiRouter() {
   // AUTHENTICATION & SECURITY ROUTES
   // ---------------------------------------------------------------------------
   router.get('/auth/status', (req: AuthedRequest, res, next) => {
-    void resolveBearerUser(req).then((user) => res.json({
+    void resolveBearerUserAsync(req).then((user) => res.json({
       adminSetupRequired: isAdminSetupRequired(),
       user,
     })).catch(next);
