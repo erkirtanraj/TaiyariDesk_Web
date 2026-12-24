@@ -21,6 +21,9 @@ test('getBattlePhase classifies upcoming, live, and ended windows accurately', (
   const ended = getBattlePhase('2026-12-24T07:00:00Z', '2026-12-24T08:00:00Z', now);
   assert.equal(ended.phase, 'ended');
   assert.equal(ended.secondsUntilEnd, 0);
+
+  const atEndBoundary = getBattlePhase('2026-12-24T09:00:00Z', '2026-12-24T10:00:00Z', now);
+  assert.equal(atEndBoundary.phase, 'ended');
 });
 
 test('computeRankPrediction returns monotonic curve and blends real score distribution', () => {
