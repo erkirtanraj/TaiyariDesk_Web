@@ -389,8 +389,7 @@ export const EXPECTED_MYSQL_INDEXES = [
     "table": "test_questions"
   }
 ] as const;
-
-const tableStatements = [
+export const MYSQL_SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS `rate_limit_buckets` (\n      bucket_key VARCHAR(191) PRIMARY KEY,\n      count BIGINT NOT NULL DEFAULT 1,\n      reset_at BIGINT NOT NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `users` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      name LONGTEXT NOT NULL,\n      email VARCHAR(191) NOT NULL UNIQUE,\n      phone LONGTEXT DEFAULT (''),\n      password_hash LONGTEXT NOT NULL,\n      preferred_locale LONGTEXT NOT NULL DEFAULT ('en'),\n      status LONGTEXT NOT NULL DEFAULT ('active'),\n      email_verified_at LONGTEXT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `roles` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description LONGTEXT DEFAULT (''),\n      is_system BIGINT NOT NULL DEFAULT 0,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -405,8 +404,8 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `login_attempts` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      email LONGTEXT NOT NULL,\n      ip_address LONGTEXT DEFAULT (''),\n      succeeded BIGINT NOT NULL DEFAULT 0,\n      attempted_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `exam_categories` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `exams` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      category_id BIGINT NOT NULL,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      short_code LONGTEXT DEFAULT (''),\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      conducting_body LONGTEXT DEFAULT (''),\n      exam_level LONGTEXT DEFAULT ('National'),\n      upcoming_date LONGTEXT DEFAULT NULL,\n      is_popular BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      thumbnail_url LONGTEXT DEFAULT (''),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (category_id) REFERENCES exam_categories(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `subjects` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      exam_id BIGINT NOT NULL,\n      slug LONGTEXT NOT NULL,\n      subject_code LONGTEXT DEFAULT (''),\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      icon_name LONGTEXT DEFAULT ('BookOpen'),\n      image_url LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(exam_id, slug),\n      FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `topics` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      subject_id BIGINT NOT NULL,\n      slug LONGTEXT NOT NULL,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      weightage_note LONGTEXT DEFAULT (''),\n      difficulty LONGTEXT NOT NULL DEFAULT ('Medium'),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(subject_id, slug),\n      FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `subjects` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      exam_id BIGINT NOT NULL,\n      slug VARCHAR(191) NOT NULL,\n      subject_code LONGTEXT DEFAULT (''),\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      icon_name LONGTEXT DEFAULT ('BookOpen'),\n      image_url LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(exam_id, slug),\n      FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `topics` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      subject_id BIGINT NOT NULL,\n      slug VARCHAR(191) NOT NULL,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      weightage_note LONGTEXT DEFAULT (''),\n      difficulty LONGTEXT NOT NULL DEFAULT ('Medium'),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(subject_id, slug),\n      FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `pages` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      page_type LONGTEXT NOT NULL DEFAULT ('cms'),\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      excerpt_en LONGTEXT DEFAULT (''),\n      excerpt_hi LONGTEXT DEFAULT (''),\n      body_en LONGTEXT NOT NULL,\n      body_hi LONGTEXT NOT NULL,\n      meta_title_en LONGTEXT DEFAULT (''),\n      meta_title_hi LONGTEXT DEFAULT (''),\n      meta_description_en LONGTEXT DEFAULT (''),\n      meta_description_hi LONGTEXT DEFAULT (''),\n      is_published BIGINT NOT NULL DEFAULT 1,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `homepage_sections` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      section_key VARCHAR(191) NOT NULL UNIQUE,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      subtitle_en LONGTEXT DEFAULT (''),\n      subtitle_hi LONGTEXT DEFAULT (''),\n      cta_label_en LONGTEXT DEFAULT (''),\n      cta_label_hi LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `settings` (\n      setting_key VARCHAR(191) PRIMARY KEY,\n      setting_group LONGTEXT NOT NULL DEFAULT ('general'),\n      setting_value LONGTEXT NOT NULL DEFAULT (''),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -432,13 +431,13 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `leaderboard_entries` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      test_id BIGINT NOT NULL,\n      attempt_id BIGINT NOT NULL UNIQUE,\n      user_id BIGINT NOT NULL,\n      final_score DOUBLE NOT NULL,\n      accuracy DOUBLE NOT NULL,\n      time_taken_seconds BIGINT NOT NULL,\n      rank_position BIGINT NOT NULL,\n      percentile DOUBLE NOT NULL,\n      is_final BIGINT NOT NULL DEFAULT 0,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (test_id) REFERENCES tests(id) ON DELETE CASCADE,\n      FOREIGN KEY (attempt_id) REFERENCES test_attempts(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_categories` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      exam_category_id BIGINT DEFAULT NULL,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (exam_category_id) REFERENCES exam_categories(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `courses` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      category_id BIGINT NOT NULL,\n      exam_id BIGINT DEFAULT NULL,\n      instructor_profile_id BIGINT DEFAULT NULL,\n      instructor_user_id BIGINT DEFAULT NULL,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      course_code LONGTEXT NOT NULL DEFAULT ('TDLMS'),\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      short_description_en LONGTEXT DEFAULT (''),\n      short_description_hi LONGTEXT DEFAULT (''),\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      thumbnail_url LONGTEXT DEFAULT (''),\n      banner_url LONGTEXT DEFAULT (''),\n      course_type LONGTEXT NOT NULL DEFAULT ('free'),\n      course_format LONGTEXT NOT NULL DEFAULT ('recorded'),\n      price_inr DOUBLE NOT NULL DEFAULT 0,\n      discount_price_inr DOUBLE NOT NULL DEFAULT 0,\n      duration_label LONGTEXT DEFAULT ('12 Weeks'),\n      validity_days BIGINT DEFAULT NULL,\n      enrollment_capacity BIGINT DEFAULT NULL,\n      scheduled_publish_at LONGTEXT DEFAULT NULL,\n      language LONGTEXT NOT NULL DEFAULT ('bilingual'),\n      level LONGTEXT NOT NULL DEFAULT ('Beginner'),\n      what_you_learn_json LONGTEXT DEFAULT ('[]'),\n      prerequisites_json LONGTEXT DEFAULT ('[]'),\n      features_json LONGTEXT DEFAULT ('[]'),\n      starts_at LONGTEXT DEFAULT NULL,\n      ends_at LONGTEXT DEFAULT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      is_featured BIGINT NOT NULL DEFAULT 0,\n      certificate_enabled BIGINT NOT NULL DEFAULT 1,\n      min_completion_percent BIGINT NOT NULL DEFAULT 100,\n      seo_title LONGTEXT DEFAULT (''),\n      seo_description LONGTEXT DEFAULT (''),\n      seo_keywords LONGTEXT DEFAULT (''),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (category_id) REFERENCES course_categories(id) ON DELETE CASCADE,\n      FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE SET NULL,\n      FOREIGN KEY (instructor_profile_id) REFERENCES instructors(id) ON DELETE SET NULL,\n      FOREIGN KEY (instructor_user_id) REFERENCES users(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `course_translations` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      locale LONGTEXT NOT NULL,\n      title LONGTEXT NOT NULL,\n      short_description LONGTEXT DEFAULT (''),\n      description LONGTEXT DEFAULT (''),\n      seo_title LONGTEXT DEFAULT (''),\n      seo_description LONGTEXT DEFAULT (''),\n      seo_keywords LONGTEXT DEFAULT (''),\n      UNIQUE(course_id, locale),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `course_translations` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      locale VARCHAR(191) NOT NULL,\n      title LONGTEXT NOT NULL,\n      short_description LONGTEXT DEFAULT (''),\n      description LONGTEXT DEFAULT (''),\n      seo_title LONGTEXT DEFAULT (''),\n      seo_description LONGTEXT DEFAULT (''),\n      seo_keywords LONGTEXT DEFAULT (''),\n      UNIQUE(course_id, locale),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_subject_links` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      subject_id BIGINT NOT NULL,\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      UNIQUE(course_id, subject_id),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_subjects` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      canonical_subject_id BIGINT DEFAULT NULL,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_modules` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      subject_id BIGINT NOT NULL,\n      module_number BIGINT NOT NULL DEFAULT 1,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      thumbnail_url LONGTEXT DEFAULT (''),\n      estimated_minutes BIGINT NOT NULL DEFAULT 60,\n      learning_objectives_json LONGTEXT DEFAULT ('[]'),\n      prerequisites_text LONGTEXT DEFAULT (''),\n      is_free_preview BIGINT NOT NULL DEFAULT 0,\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (subject_id) REFERENCES course_subjects(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_chapters` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      module_id BIGINT NOT NULL,\n      chapter_number BIGINT NOT NULL DEFAULT 1,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      thumbnail_url LONGTEXT DEFAULT (''),\n      estimated_minutes BIGINT NOT NULL DEFAULT 30,\n      learning_objectives_json LONGTEXT DEFAULT ('[]'),\n      is_free_preview BIGINT NOT NULL DEFAULT 0,\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (module_id) REFERENCES course_modules(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `lessons` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      chapter_id BIGINT NOT NULL,\n      course_id BIGINT NOT NULL,\n      slug LONGTEXT NOT NULL,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      lesson_type LONGTEXT NOT NULL DEFAULT ('video'),\n      summary_en LONGTEXT DEFAULT (''),\n      summary_hi LONGTEXT DEFAULT (''),\n      content_en LONGTEXT DEFAULT (''),\n      content_hi LONGTEXT DEFAULT (''),\n      notes_en LONGTEXT DEFAULT (''),\n      notes_hi LONGTEXT DEFAULT (''),\n      duration_seconds BIGINT NOT NULL DEFAULT 600,\n      is_preview BIGINT NOT NULL DEFAULT 0,\n      is_free BIGINT NOT NULL DEFAULT 0,\n      is_mandatory BIGINT NOT NULL DEFAULT 1,\n      allow_download BIGINT NOT NULL DEFAULT 0,\n      completion_rule LONGTEXT NOT NULL DEFAULT ('view_or_complete'),\n      drip_release_at LONGTEXT DEFAULT NULL,\n      practice_test_id BIGINT DEFAULT NULL,\n      external_url LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(course_id, slug),\n      FOREIGN KEY (chapter_id) REFERENCES course_chapters(id) ON DELETE CASCADE,\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (practice_test_id) REFERENCES tests(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `lesson_translations` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      lesson_id BIGINT NOT NULL,\n      locale LONGTEXT NOT NULL,\n      title LONGTEXT NOT NULL,\n      summary LONGTEXT DEFAULT (''),\n      content LONGTEXT DEFAULT (''),\n      UNIQUE(lesson_id, locale),\n      FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `lessons` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      chapter_id BIGINT NOT NULL,\n      course_id BIGINT NOT NULL,\n      slug VARCHAR(191) NOT NULL,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      lesson_type LONGTEXT NOT NULL DEFAULT ('video'),\n      summary_en LONGTEXT DEFAULT (''),\n      summary_hi LONGTEXT DEFAULT (''),\n      content_en LONGTEXT DEFAULT (''),\n      content_hi LONGTEXT DEFAULT (''),\n      notes_en LONGTEXT DEFAULT (''),\n      notes_hi LONGTEXT DEFAULT (''),\n      duration_seconds BIGINT NOT NULL DEFAULT 600,\n      is_preview BIGINT NOT NULL DEFAULT 0,\n      is_free BIGINT NOT NULL DEFAULT 0,\n      is_mandatory BIGINT NOT NULL DEFAULT 1,\n      allow_download BIGINT NOT NULL DEFAULT 0,\n      completion_rule LONGTEXT NOT NULL DEFAULT ('view_or_complete'),\n      drip_release_at LONGTEXT DEFAULT NULL,\n      practice_test_id BIGINT DEFAULT NULL,\n      external_url LONGTEXT DEFAULT (''),\n      sort_order BIGINT NOT NULL DEFAULT 1,\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(course_id, slug),\n      FOREIGN KEY (chapter_id) REFERENCES course_chapters(id) ON DELETE CASCADE,\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (practice_test_id) REFERENCES tests(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `lesson_translations` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      lesson_id BIGINT NOT NULL,\n      locale VARCHAR(191) NOT NULL,\n      title LONGTEXT NOT NULL,\n      summary LONGTEXT DEFAULT (''),\n      content LONGTEXT DEFAULT (''),\n      UNIQUE(lesson_id, locale),\n      FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `lesson_videos` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      lesson_id BIGINT NOT NULL UNIQUE,\n      provider LONGTEXT NOT NULL DEFAULT ('youtube'),\n      video_url LONGTEXT NOT NULL,\n      embed_url LONGTEXT DEFAULT (''),\n      duration_seconds BIGINT NOT NULL DEFAULT 600,\n      thumbnail_url LONGTEXT DEFAULT (''),\n      security_note LONGTEXT DEFAULT ('Protected by TaiyariDesk enrollment verification. External YouTube embeds do not provide hardware DRM.'),\n      allow_preview BIGINT NOT NULL DEFAULT 0,\n      FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `material_categories` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      sort_order BIGINT NOT NULL DEFAULT 0\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `study_materials` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT DEFAULT NULL,\n      exam_id BIGINT DEFAULT NULL,\n      category_id BIGINT DEFAULT NULL,\n      subject_name LONGTEXT DEFAULT (''),\n      chapter_name LONGTEXT DEFAULT (''),\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      access_type LONGTEXT NOT NULL DEFAULT ('enrolled'),\n      file_name LONGTEXT NOT NULL,\n      stored_key LONGTEXT NOT NULL,\n      mime_type LONGTEXT NOT NULL DEFAULT ('application/pdf'),\n      file_size_bytes BIGINT NOT NULL DEFAULT 0,\n      download_count BIGINT NOT NULL DEFAULT 0,\n      uploaded_by BIGINT DEFAULT NULL,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL,\n      FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE SET NULL,\n      FOREIGN KEY (category_id) REFERENCES material_categories(id) ON DELETE SET NULL,\n      FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -457,10 +456,10 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `certificates` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      certificate_number VARCHAR(191) NOT NULL UNIQUE,\n      user_id BIGINT NOT NULL,\n      course_id BIGINT NOT NULL,\n      template_id BIGINT DEFAULT NULL,\n      student_name_snapshot LONGTEXT NOT NULL,\n      course_title_snapshot LONGTEXT NOT NULL,\n      completion_percent DOUBLE NOT NULL DEFAULT 100,\n      issued_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      revoked_at LONGTEXT DEFAULT NULL,\n      revoke_reason LONGTEXT DEFAULT (''),\n      UNIQUE(user_id, course_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (template_id) REFERENCES certificate_templates(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_reviews` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      user_id BIGINT NOT NULL,\n      rating BIGINT NOT NULL DEFAULT 5,\n      title LONGTEXT DEFAULT (''),\n      comment LONGTEXT DEFAULT (''),\n      is_approved BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(course_id, user_id),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_announcements` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      author_user_id BIGINT DEFAULT NULL,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      body_en LONGTEXT NOT NULL,\n      body_hi LONGTEXT DEFAULT (''),\n      is_pinned BIGINT NOT NULL DEFAULT 0,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `student_bookmarks` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      item_type LONGTEXT NOT NULL,\n      item_id BIGINT NOT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, item_type, item_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `student_bookmarks` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      item_type VARCHAR(191) NOT NULL,\n      item_id BIGINT NOT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, item_type, item_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `course_questions` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      course_id BIGINT NOT NULL,\n      lesson_id BIGINT DEFAULT NULL,\n      user_id BIGINT NOT NULL,\n      question_text LONGTEXT NOT NULL,\n      answer_text LONGTEXT DEFAULT (''),\n      answered_by BIGINT DEFAULT NULL,\n      answered_at LONGTEXT DEFAULT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('open'),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,\n      FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `carts` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL UNIQUE,\n      coupon_code LONGTEXT DEFAULT NULL,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `cart_items` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      cart_id BIGINT NOT NULL,\n      product_type LONGTEXT NOT NULL,\n      product_id BIGINT NOT NULL,\n      quantity BIGINT NOT NULL DEFAULT 1,\n      added_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(cart_id, product_type, product_id),\n      FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `cart_items` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      cart_id BIGINT NOT NULL,\n      product_type VARCHAR(191) NOT NULL,\n      product_id BIGINT NOT NULL,\n      quantity BIGINT NOT NULL DEFAULT 1,\n      added_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(cart_id, product_type, product_id),\n      FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `paid_material_catalog` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      material_id BIGINT NOT NULL UNIQUE,\n      price_paise BIGINT NOT NULL DEFAULT 0,\n      discount_price_paise BIGINT NOT NULL DEFAULT 0,\n      tax_rate_bps BIGINT NOT NULL DEFAULT 0,\n      max_downloads BIGINT DEFAULT 5,\n      validity_days BIGINT DEFAULT 365,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (material_id) REFERENCES study_materials(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `material_bundles` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      price_paise BIGINT NOT NULL DEFAULT 0,\n      discount_price_paise BIGINT NOT NULL DEFAULT 0,\n      tax_rate_bps BIGINT NOT NULL DEFAULT 0,\n      max_downloads_per_pdf BIGINT DEFAULT 5,\n      validity_days BIGINT DEFAULT 365,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `material_bundle_items` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      bundle_id BIGINT NOT NULL,\n      material_id BIGINT NOT NULL,\n      UNIQUE(bundle_id, material_id),\n      FOREIGN KEY (bundle_id) REFERENCES material_bundles(id) ON DELETE CASCADE,\n      FOREIGN KEY (material_id) REFERENCES study_materials(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -475,7 +474,7 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `subscription_plans` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      name_en LONGTEXT NOT NULL,\n      name_hi LONGTEXT NOT NULL,\n      description_en LONGTEXT DEFAULT (''),\n      description_hi LONGTEXT DEFAULT (''),\n      billing_cycle LONGTEXT NOT NULL DEFAULT ('quarterly'),\n      duration_days BIGINT NOT NULL DEFAULT 90,\n      price_paise BIGINT NOT NULL DEFAULT 0,\n      discount_price_paise BIGINT NOT NULL DEFAULT 0,\n      tax_rate_bps BIGINT NOT NULL DEFAULT 0,\n      includes_all_courses BIGINT NOT NULL DEFAULT 0,\n      includes_all_test_series BIGINT NOT NULL DEFAULT 0,\n      includes_all_pdfs BIGINT NOT NULL DEFAULT 0,\n      included_course_ids_json LONGTEXT NOT NULL DEFAULT ('[]'),\n      included_test_series_ids_json LONGTEXT NOT NULL DEFAULT ('[]'),\n      attempt_limit_bonus BIGINT NOT NULL DEFAULT 0,\n      renewal_mode LONGTEXT NOT NULL DEFAULT ('manual_prepaid'),\n      is_featured BIGINT NOT NULL DEFAULT 0,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      sort_order BIGINT NOT NULL DEFAULT 0,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `subscriptions` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      plan_id BIGINT NOT NULL,\n      order_id BIGINT DEFAULT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('active'),\n      starts_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      expires_at LONGTEXT NOT NULL,\n      cancel_renewal_requested BIGINT NOT NULL DEFAULT 0,\n      cancelled_at LONGTEXT DEFAULT NULL,\n      expiry_reminder_sent_at LONGTEXT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (plan_id) REFERENCES subscription_plans(id) ON DELETE RESTRICT,\n      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `subscription_entitlements` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      subscription_id BIGINT NOT NULL,\n      user_id BIGINT NOT NULL,\n      entitlement_scope LONGTEXT NOT NULL,\n      target_id BIGINT DEFAULT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('active'),\n      expires_at LONGTEXT NOT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `user_product_entitlements` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      order_id BIGINT DEFAULT NULL,\n      product_type LONGTEXT NOT NULL,\n      product_id BIGINT NOT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('active'),\n      starts_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      expires_at LONGTEXT DEFAULT NULL,\n      max_downloads BIGINT DEFAULT NULL,\n      downloads_used BIGINT NOT NULL DEFAULT 0,\n      attempt_limit_override BIGINT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, product_type, product_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `user_product_entitlements` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      order_id BIGINT DEFAULT NULL,\n      product_type VARCHAR(191) NOT NULL,\n      product_id BIGINT NOT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('active'),\n      starts_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      expires_at LONGTEXT DEFAULT NULL,\n      max_downloads BIGINT DEFAULT NULL,\n      downloads_used BIGINT NOT NULL DEFAULT 0,\n      attempt_limit_override BIGINT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, product_type, product_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `coupons` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      code VARCHAR(191) NOT NULL UNIQUE,\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      discount_type LONGTEXT NOT NULL DEFAULT ('percentage'),\n      discount_value BIGINT NOT NULL DEFAULT 10,\n      min_order_paise BIGINT NOT NULL DEFAULT 0,\n      max_discount_paise BIGINT DEFAULT NULL,\n      first_purchase_only BIGINT NOT NULL DEFAULT 0,\n      applicable_product_type LONGTEXT NOT NULL DEFAULT ('all'),\n      applicable_product_id BIGINT DEFAULT NULL,\n      starts_at LONGTEXT DEFAULT NULL,\n      expires_at LONGTEXT DEFAULT NULL,\n      total_usage_limit BIGINT DEFAULT NULL,\n      per_user_limit BIGINT DEFAULT 1,\n      is_active BIGINT NOT NULL DEFAULT 1,\n      created_by BIGINT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `coupon_redemptions` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      coupon_id BIGINT NOT NULL,\n      user_id BIGINT NOT NULL,\n      order_id BIGINT NOT NULL,\n      discount_paise BIGINT NOT NULL DEFAULT 0,\n      status LONGTEXT NOT NULL DEFAULT ('applied'),\n      redeemed_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(coupon_id, order_id),\n      FOREIGN KEY (coupon_id) REFERENCES coupons(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `referrals` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      referrer_user_id BIGINT NOT NULL,\n      referred_user_id BIGINT NOT NULL UNIQUE,\n      referral_code LONGTEXT NOT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('registered'),\n      qualifying_order_id BIGINT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      qualified_at LONGTEXT DEFAULT NULL,\n      FOREIGN KEY (referrer_user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (referred_user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (qualifying_order_id) REFERENCES orders(id) ON DELETE SET NULL\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -491,7 +490,7 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `current_affairs` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      slug VARCHAR(191) NOT NULL UNIQUE,\n      publish_date LONGTEXT NOT NULL,\n      category LONGTEXT NOT NULL DEFAULT ('national'),\n      title_en LONGTEXT NOT NULL,\n      title_hi LONGTEXT NOT NULL,\n      summary_en LONGTEXT NOT NULL DEFAULT (''),\n      summary_hi LONGTEXT NOT NULL DEFAULT (''),\n      body_en LONGTEXT NOT NULL DEFAULT (''),\n      body_hi LONGTEXT NOT NULL DEFAULT (''),\n      source_label LONGTEXT DEFAULT (''),\n      image_url LONGTEXT DEFAULT (''),\n      importance LONGTEXT NOT NULL DEFAULT ('high'),\n      exam_tags LONGTEXT DEFAULT ('SSC,Railway,State PSC'),\n      status LONGTEXT NOT NULL DEFAULT ('published'),\n      linked_test_id BIGINT DEFAULT NULL,\n      quiz_questions_json LONGTEXT NOT NULL DEFAULT ('[]'),\n      created_by BIGINT DEFAULT NULL,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `current_affairs_quiz_attempts` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      article_id BIGINT NOT NULL,\n      user_id BIGINT NOT NULL,\n      score BIGINT NOT NULL DEFAULT 0,\n      total BIGINT NOT NULL DEFAULT 0,\n      answers_json LONGTEXT NOT NULL DEFAULT ('{}'),\n      completed_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (article_id) REFERENCES current_affairs(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `student_study_goals` (\n      user_id BIGINT PRIMARY KEY,\n      daily_minutes_goal BIGINT NOT NULL DEFAULT 60,\n      daily_questions_goal BIGINT NOT NULL DEFAULT 25,\n      target_exam_id BIGINT DEFAULT NULL,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
-  "CREATE TABLE IF NOT EXISTS `student_study_activity` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      activity_date LONGTEXT NOT NULL,\n      minutes_studied BIGINT NOT NULL DEFAULT 0,\n      questions_practiced BIGINT NOT NULL DEFAULT 0,\n      quizzes_completed BIGINT NOT NULL DEFAULT 0,\n      lessons_completed BIGINT NOT NULL DEFAULT 0,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, activity_date),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+  "CREATE TABLE IF NOT EXISTS `student_study_activity` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      activity_date VARCHAR(191) NOT NULL,\n      minutes_studied BIGINT NOT NULL DEFAULT 0,\n      questions_practiced BIGINT NOT NULL DEFAULT 0,\n      quizzes_completed BIGINT NOT NULL DEFAULT 0,\n      lessons_completed BIGINT NOT NULL DEFAULT 0,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, activity_date),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `student_question_bookmarks` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      question_id BIGINT NOT NULL,\n      personal_note LONGTEXT DEFAULT (''),\n      source LONGTEXT NOT NULL DEFAULT ('cbt'),\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, question_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `student_error_notebook_state` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      question_id BIGINT NOT NULL,\n      resolved BIGINT NOT NULL DEFAULT 0,\n      review_count BIGINT NOT NULL DEFAULT 0,\n      note LONGTEXT DEFAULT (''),\n      last_reviewed_at LONGTEXT DEFAULT NULL,\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, question_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `live_class_reminders` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL,\n      live_class_id BIGINT NOT NULL,\n      remind_minutes_before BIGINT NOT NULL DEFAULT 15,\n      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(user_id, live_class_id),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,\n      FOREIGN KEY (live_class_id) REFERENCES live_classes(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
@@ -507,8 +506,8 @@ const tableStatements = [
   "CREATE TABLE IF NOT EXISTS `live_battle_registrations` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      battle_id BIGINT NOT NULL,\n      user_id BIGINT NOT NULL,\n      attempt_id BIGINT DEFAULT NULL,\n      reminder_enabled BIGINT NOT NULL DEFAULT 1,\n      registered_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      UNIQUE(battle_id, user_id),\n      FOREIGN KEY (battle_id) REFERENCES live_battles(id) ON DELETE CASCADE,\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `instructor_payout_profiles` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      user_id BIGINT NOT NULL UNIQUE,\n      revenue_share_percent BIGINT NOT NULL DEFAULT 60,\n      payout_method LONGTEXT NOT NULL DEFAULT ('upi'),\n      payout_handle LONGTEXT DEFAULT (''),\n      account_holder_name LONGTEXT DEFAULT (''),\n      updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
   "CREATE TABLE IF NOT EXISTS `instructor_payouts` (\n      id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n      instructor_user_id BIGINT NOT NULL,\n      period_label LONGTEXT NOT NULL,\n      gross_revenue_paise BIGINT NOT NULL DEFAULT 0,\n      net_revenue_paise BIGINT NOT NULL DEFAULT 0,\n      share_percent BIGINT NOT NULL DEFAULT 60,\n      requested_paise BIGINT NOT NULL,\n      status LONGTEXT NOT NULL DEFAULT ('pending'),\n      payout_method LONGTEXT NOT NULL DEFAULT ('upi'),\n      payout_handle LONGTEXT DEFAULT (''),\n      reference_note LONGTEXT DEFAULT (''),\n      processed_by BIGINT DEFAULT NULL,\n      requested_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n      paid_at LONGTEXT DEFAULT NULL,\n      FOREIGN KEY (instructor_user_id) REFERENCES users(id) ON DELETE CASCADE\n    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci"
-];
-const indexStatements = [
+] as const;
+export const MYSQL_INDEX_STATEMENTS = [
   {
     "name": "idx_rate_limit_reset",
     "table": "rate_limit_buckets",
@@ -532,7 +531,7 @@ const indexStatements = [
   {
     "name": "idx_audit_created",
     "table": "audit_logs",
-    "sql": "CREATE INDEX `idx_audit_created` ON `audit_logs` (`created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_audit_created` ON `audit_logs` (`created_at` DESC)"
   },
   {
     "name": "idx_sessions_user",
@@ -557,7 +556,7 @@ const indexStatements = [
   {
     "name": "idx_results_user",
     "table": "test_results",
-    "sql": "CREATE INDEX `idx_results_user` ON `test_results` (`user_id`, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_results_user` ON `test_results` (`user_id`, `created_at` DESC)"
   },
   {
     "name": "idx_leaderboard_test_rank",
@@ -617,7 +616,7 @@ const indexStatements = [
   {
     "name": "idx_course_progress_user",
     "table": "course_progress",
-    "sql": "CREATE INDEX `idx_course_progress_user` ON `course_progress` (`user_id`, `last_accessed_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_course_progress_user` ON `course_progress` (`user_id`, `last_accessed_at` DESC)"
   },
   {
     "name": "idx_materials_course",
@@ -627,7 +626,7 @@ const indexStatements = [
   {
     "name": "idx_material_logs_mat",
     "table": "material_download_logs",
-    "sql": "CREATE INDEX `idx_material_logs_mat` ON `material_download_logs` (`material_id`, `downloaded_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_material_logs_mat` ON `material_download_logs` (`material_id`, `downloaded_at` DESC)"
   },
   {
     "name": "idx_assignments_course",
@@ -647,12 +646,12 @@ const indexStatements = [
   {
     "name": "idx_certificates_number",
     "table": "certificates",
-    "sql": "CREATE INDEX `idx_certificates_number` ON `certificates` (`certificate_number`(191))"
+    "sql": "CREATE INDEX `idx_certificates_number` ON `certificates` (`certificate_number`)"
   },
   {
     "name": "idx_orders_user_status",
     "table": "orders",
-    "sql": "CREATE INDEX `idx_orders_user_status` ON `orders` (`user_id`, `status`(191), `created_at`(191))"
+    "sql": "CREATE INDEX `idx_orders_user_status` ON `orders` (`user_id`, `status`(191), `created_at`)"
   },
   {
     "name": "idx_orders_gateway_order",
@@ -677,12 +676,12 @@ const indexStatements = [
   {
     "name": "idx_upe_user_type",
     "table": "user_product_entitlements",
-    "sql": "CREATE INDEX `idx_upe_user_type` ON `user_product_entitlements` (`user_id`, `product_type`(191), `status`(191))"
+    "sql": "CREATE INDEX `idx_upe_user_type` ON `user_product_entitlements` (`user_id`, `product_type`, `status`(191))"
   },
   {
     "name": "idx_wallet_txns_user",
     "table": "wallet_transactions",
-    "sql": "CREATE INDEX `idx_wallet_txns_user` ON `wallet_transactions` (`user_id`, `created_at`(191))"
+    "sql": "CREATE INDEX `idx_wallet_txns_user` ON `wallet_transactions` (`user_id`, `created_at`)"
   },
   {
     "name": "idx_instructor_earnings_user_status",
@@ -712,12 +711,12 @@ const indexStatements = [
   {
     "name": "idx_doubts_status_created",
     "table": "community_doubts",
-    "sql": "CREATE INDEX `idx_doubts_status_created` ON `community_doubts` (`status`(191), `is_pinned` DESC, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_doubts_status_created` ON `community_doubts` (`status`(191), `is_pinned` DESC, `created_at` DESC)"
   },
   {
     "name": "idx_doubts_subject",
     "table": "community_doubts",
-    "sql": "CREATE INDEX `idx_doubts_subject` ON `community_doubts` (`subject_id`, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_doubts_subject` ON `community_doubts` (`subject_id`, `created_at` DESC)"
   },
   {
     "name": "idx_doubt_answers_doubt",
@@ -737,7 +736,7 @@ const indexStatements = [
   {
     "name": "idx_email_logs_created",
     "table": "email_logs",
-    "sql": "CREATE INDEX `idx_email_logs_created` ON `email_logs` (`created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_email_logs_created` ON `email_logs` (`created_at` DESC)"
   },
   {
     "name": "idx_live_battles_window",
@@ -747,17 +746,17 @@ const indexStatements = [
   {
     "name": "idx_instructor_payouts_user",
     "table": "instructor_payouts",
-    "sql": "CREATE INDEX `idx_instructor_payouts_user` ON `instructor_payouts` (`instructor_user_id`, `status`(191), `requested_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_instructor_payouts_user` ON `instructor_payouts` (`instructor_user_id`, `status`(191), `requested_at` DESC)"
   },
   {
     "name": "idx_login_attempts_lookup",
     "table": "login_attempts",
-    "sql": "CREATE INDEX `idx_login_attempts_lookup` ON `login_attempts` (`email`(191), `succeeded`, `attempted_at`(191))"
+    "sql": "CREATE INDEX `idx_login_attempts_lookup` ON `login_attempts` (`email`(191), `succeeded`, `attempted_at`)"
   },
   {
     "name": "idx_notifications_user_read",
     "table": "notifications",
-    "sql": "CREATE INDEX `idx_notifications_user_read` ON `notifications` (`user_id`, `is_read`, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_notifications_user_read` ON `notifications` (`user_id`, `is_read`, `created_at` DESC)"
   },
   {
     "name": "idx_test_attempts_user_test_status",
@@ -772,12 +771,12 @@ const indexStatements = [
   {
     "name": "idx_test_results_user_created",
     "table": "test_results",
-    "sql": "CREATE INDEX `idx_test_results_user_created` ON `test_results` (`user_id`, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_test_results_user_created` ON `test_results` (`user_id`, `created_at` DESC)"
   },
   {
     "name": "idx_orders_status_created",
     "table": "orders",
-    "sql": "CREATE INDEX `idx_orders_status_created` ON `orders` (`status`(191), `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_orders_status_created` ON `orders` (`status`(191), `created_at` DESC)"
   },
   {
     "name": "idx_order_items_product",
@@ -787,7 +786,7 @@ const indexStatements = [
   {
     "name": "idx_entitlements_lookup",
     "table": "user_product_entitlements",
-    "sql": "CREATE INDEX `idx_entitlements_lookup` ON `user_product_entitlements` (`user_id`, `product_type`(191), `product_id`, `status`(191))"
+    "sql": "CREATE INDEX `idx_entitlements_lookup` ON `user_product_entitlements` (`user_id`, `product_type`, `product_id`, `status`(191))"
   },
   {
     "name": "idx_course_enrollments_course_status",
@@ -797,7 +796,7 @@ const indexStatements = [
   {
     "name": "idx_community_doubts_status_created",
     "table": "community_doubts",
-    "sql": "CREATE INDEX `idx_community_doubts_status_created` ON `community_doubts` (`status`(191), `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_community_doubts_status_created` ON `community_doubts` (`status`(191), `created_at` DESC)"
   },
   {
     "name": "idx_live_battle_reg_user",
@@ -812,7 +811,7 @@ const indexStatements = [
   {
     "name": "idx_test_results_user_test_created",
     "table": "test_results",
-    "sql": "CREATE INDEX `idx_test_results_user_test_created` ON `test_results` (`user_id`, `test_id`, `created_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_test_results_user_test_created` ON `test_results` (`user_id`, `test_id`, `created_at` DESC)"
   },
   {
     "name": "idx_test_results_test_score_time",
@@ -822,12 +821,12 @@ const indexStatements = [
   {
     "name": "idx_live_battle_registrations_battle",
     "table": "live_battle_registrations",
-    "sql": "CREATE INDEX `idx_live_battle_registrations_battle` ON `live_battle_registrations` (`battle_id`, `registered_at`(191) DESC)"
+    "sql": "CREATE INDEX `idx_live_battle_registrations_battle` ON `live_battle_registrations` (`battle_id`, `registered_at` DESC)"
   },
   {
     "name": "idx_study_activity_date_user",
     "table": "student_study_activity",
-    "sql": "CREATE INDEX `idx_study_activity_date_user` ON `student_study_activity` (`activity_date`(191) DESC, `user_id`)"
+    "sql": "CREATE INDEX `idx_study_activity_date_user` ON `student_study_activity` (`activity_date` DESC, `user_id`)"
   },
   {
     "name": "idx_doubt_answers_author",
@@ -844,29 +843,21 @@ const indexStatements = [
     "table": "test_questions",
     "sql": "CREATE INDEX `idx_test_questions_test_order` ON `test_questions` (`test_id`, `sort_order`, `id`)"
   }
-];
+] as const;
 
-/**
- * Applies the initial MySQL 8/InnoDB schema captured from the Phase 1–7 SQLite
- * schema initializers. DDL is idempotent; index creation is guarded through
- * information_schema because MySQL does not support CREATE INDEX IF NOT EXISTS.
- * Seed/catalogue data is deliberately not migrated here.
- */
+/** Apply schema-only DDL. Seed/catalogue data is intentionally a separate concern. */
 export async function applyMySqlSchemaMigration(database: AsyncDatabase): Promise<{ applied: boolean; tables: number; indexes: number }> {
-  await database.execute(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      migration_id VARCHAR(191) NOT NULL PRIMARY KEY,
-      applied_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  `);
+  await database.execute(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    migration_id VARCHAR(191) NOT NULL PRIMARY KEY,
+    applied_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`);
   const applied = await database.query<{ migration_id: string }>(
     'SELECT migration_id FROM schema_migrations WHERE migration_id = ? LIMIT 1',
     [MYSQL_SCHEMA_MIGRATION_ID]
   );
   if (applied.length) return { applied: false, tables: EXPECTED_MYSQL_TABLES.length, indexes: EXPECTED_MYSQL_INDEXES.length };
-
-  for (const sql of tableStatements) await database.execute(sql);
-  for (const index of indexStatements) {
+  for (const sql of MYSQL_SCHEMA_STATEMENTS) await database.execute(sql);
+  for (const index of MYSQL_INDEX_STATEMENTS) {
     const existing = await database.query<{ total: number | string }>(
       'SELECT COUNT(*) AS total FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?',
       [index.table, index.name]
@@ -878,17 +869,11 @@ export async function applyMySqlSchemaMigration(database: AsyncDatabase): Promis
 }
 
 export async function verifyMySqlSchemaParity(database: AsyncDatabase): Promise<{ missingTables: string[]; missingIndexes: string[]; complete: boolean }> {
-  const tables = await database.query<{ table_name: string }>(
-    'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()'
-  );
-  const indexes = await database.query<{ table_name: string; index_name: string }>(
-    'SELECT DISTINCT table_name, index_name FROM information_schema.statistics WHERE table_schema = DATABASE()'
-  );
+  const tables = await database.query<{ table_name: string }>('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()');
+  const indexes = await database.query<{ table_name: string; index_name: string }>('SELECT DISTINCT table_name, index_name FROM information_schema.statistics WHERE table_schema = DATABASE()');
   const tableSet = new Set(tables.map(row => String(row.table_name).toLowerCase()));
   const indexSet = new Set(indexes.map(row => `${String(row.table_name).toLowerCase()}.${String(row.index_name).toLowerCase()}`));
   const missingTables = EXPECTED_MYSQL_TABLES.filter(name => !tableSet.has(name.toLowerCase()));
-  const missingIndexes = EXPECTED_MYSQL_INDEXES
-    .filter(item => !indexSet.has(`${item.table.toLowerCase()}.${item.name.toLowerCase()}`))
-    .map(item => `${item.table}.${item.name}`);
+  const missingIndexes = EXPECTED_MYSQL_INDEXES.filter(item => !indexSet.has(`${item.table.toLowerCase()}.${item.name.toLowerCase()}`)).map(item => `${item.table}.${item.name}`);
   return { missingTables, missingIndexes, complete: missingTables.length === 0 && missingIndexes.length === 0 };
 }
