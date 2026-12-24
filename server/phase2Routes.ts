@@ -1,5 +1,7 @@
 import express from 'express';
 import { getDb, logAudit, sqliteRateLimitStore } from './db.ts';
+import { withAuthTransaction } from './database/authTransaction.ts';
+import type { DatabaseExecutor } from './database/types.ts';
 import {
   computeLeaderboard,
   computeQuestionContentHash,
@@ -40,111 +42,76 @@ function maskStudentName(fullName: string): string {
   return `${parts[0]} ${parts[parts.length - 1][0]}.`;
 }
 
-function recomputeTestLeaderboard(testId: number): void {
-  const db = getDb();
-  const testRow = db
-    .prepare('SELECT id, leaderboard_finalized FROM tests WHERE id = ?')
-    .get(testId) as { id: number; leaderboard_finalized: number } | undefined;
+async function recomputeTestLeaderboard(
+  transaction: DatabaseExecutor,
+  testId: number
+): Promise<void> {
+  const testRow = (await transaction.query<{ id: number; leaderboard_finalized: number }>(
+    'SELECT id, leaderboard_finalized FROM tests WHERE id = ?', [testId]
+  ))[0];
   if (!testRow) return;
 
-  // Pick best attempt per user for fair All-India ranking (or all latest submitted attempts)
-  const rows = db
-    .prepare(
-      `SELECT r.attempt_id, r.user_id, r.final_score, r.accuracy, r.time_taken_seconds, a.submitted_at
-       FROM test_results r
-       INNER JOIN test_attempts a ON a.id = r.attempt_id
-       WHERE r.test_id = ?
-       ORDER BY r.final_score DESC, r.accuracy DESC, r.time_taken_seconds ASC, a.submitted_at ASC, r.attempt_id ASC`
-    )
-    .all(testId) as Array<{
-    attempt_id: number;
-    user_id: number;
-    final_score: number;
-    accuracy: number;
-    time_taken_seconds: number;
-    submitted_at: string;
-  }>;
+  const rows = await transaction.query<{
+    attempt_id: number; user_id: number; final_score: number; accuracy: number;
+    time_taken_seconds: number; submitted_at: string;
+  }>(
+    `SELECT r.attempt_id, r.user_id, r.final_score, r.accuracy, r.time_taken_seconds, a.submitted_at
+     FROM test_results r
+     INNER JOIN test_attempts a ON a.id = r.attempt_id
+     WHERE r.test_id = ?
+     ORDER BY r.final_score DESC, r.accuracy DESC, r.time_taken_seconds ASC, a.submitted_at ASC, r.attempt_id ASC`,
+    [testId]
+  );
 
-  // Keep each user's best attempt on the leaderboard
   const bestByUser = new Map<number, (typeof rows)[number]>();
-  for (const r of rows) {
-    if (!bestByUser.has(r.user_id)) {
-      bestByUser.set(r.user_id, r);
-    }
-  }
-
+  for (const row of rows) if (!bestByUser.has(row.user_id)) bestByUser.set(row.user_id, row);
   const ranked = computeLeaderboard(Array.from(bestByUser.values()));
-  db.prepare('DELETE FROM leaderboard_entries WHERE test_id = ?').run(testId);
 
-  const ins = db.prepare(`
-    INSERT INTO leaderboard_entries (
-      test_id, attempt_id, user_id, final_score, accuracy, time_taken_seconds,
-      rank_position, percentile, is_final, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `);
-
+  await transaction.execute('DELETE FROM leaderboard_entries WHERE test_id = ?', [testId]);
+  const now = new Date().toISOString();
   for (const entry of ranked) {
-    ins.run(
-      testId,
-      entry.attempt_id,
-      entry.user_id,
-      entry.final_score,
-      entry.accuracy,
-      entry.time_taken_seconds,
-      entry.rank_position,
-      entry.percentile,
-      testRow.leaderboard_finalized ? 1 : 0
+    await transaction.execute(
+      `INSERT INTO leaderboard_entries (
+        test_id, attempt_id, user_id, final_score, accuracy, time_taken_seconds,
+        rank_position, percentile, is_final, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        testId, entry.attempt_id, entry.user_id, entry.final_score, entry.accuracy,
+        entry.time_taken_seconds, entry.rank_position, entry.percentile,
+        testRow.leaderboard_finalized ? 1 : 0, now,
+      ]
     );
   }
 }
 
-export function finalizeAttemptSubmission(
+export async function finalizeAttemptSubmission(
   attemptId: number,
   mode: 'submitted' | 'auto_submitted',
   actorEmail = 'system',
   ipAddress = '127.0.0.1'
-): Record<string, unknown> {
-  const db = getDb();
-  // Lock the attempt before reading answers so answer saves cannot race final scoring.
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    // Idempotent guard: return the committed result if another submit already won.
-    const existingResult = db
-      .prepare('SELECT * FROM test_results WHERE attempt_id = ?')
-      .get(attemptId) as Record<string, unknown> | undefined;
-    if (existingResult) {
-      db.exec('COMMIT');
-      return existingResult;
-    }
+): Promise<Record<string, unknown>> {
+  return withAuthTransaction(async (transaction) => {
+    const existing = (await transaction.query<Record<string, unknown>>(
+      'SELECT * FROM test_results WHERE attempt_id = ?', [attemptId]
+    ))[0];
+    if (existing) return existing;
 
-  const attempt = db
-    .prepare('SELECT * FROM test_attempts WHERE id = ?')
-    .get(attemptId) as
-    | {
-        id: number;
-        test_id: number;
-        user_id: number;
-        scoring_rule_version_id: number;
-        started_at: string;
-        server_deadline_at: string;
-        status: string;
-      }
-    | undefined;
-  if (!attempt) {
-    throw new Error('Attempt not found.');
-  }
+    const attempt = (await transaction.query<{
+      id: number; test_id: number; user_id: number; scoring_rule_version_id: number;
+      started_at: string; server_deadline_at: string; status: string;
+    }>('SELECT * FROM test_attempts WHERE id = ?', [attemptId]))[0];
+    if (!attempt) throw new Error('Attempt not found.');
+    if (attempt.status !== 'in_progress') throw new Error('Attempt is not available for finalization.');
 
-  const testRow = db
-    .prepare('SELECT id, passing_marks, negative_marking, duration_seconds FROM tests WHERE id = ?')
-    .get(attempt.test_id) as {
-    id: number;
-    passing_marks: number;
-    negative_marking: number;
-    duration_seconds: number;
-  };
+    const testRow = (await transaction.query<{
+      id: number; passing_marks: number; negative_marking: number; duration_seconds: number;
+    }>(
+      'SELECT id, passing_marks, negative_marking, duration_seconds FROM tests WHERE id = ?',
+      [attempt.test_id]
+    ))[0];
+    if (!testRow) throw new Error('Test configuration not found.');
 
-  const questions = db
-    .prepare(
+    const questions = await transaction.query<Record<string, unknown>>(
       `SELECT q.id, q.question_type, q.correct_answer, q.marks, q.negative_marks,
               q.subject_id, s.name_en as subject_name_en, s.name_hi as subject_name_hi,
               tq.section_id, COALESCE(ts.name_en, 'General') as section_name_en
@@ -153,97 +120,80 @@ export function finalizeAttemptSubmission(
        INNER JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN test_sections ts ON ts.id = tq.section_id
        WHERE tq.test_id = ?
-       ORDER BY tq.sort_order ASC`
-    )
-    .all(attempt.test_id) as unknown as ScorableQuestion[];
+       ORDER BY tq.sort_order ASC`,
+      [attempt.test_id]
+    );
+    const answers = await transaction.query<Record<string, unknown>>(
+      'SELECT question_id, selected_answer, time_spent_seconds FROM test_attempt_answers WHERE attempt_id = ?',
+      [attemptId]
+    );
+    const evaluation = evaluateAttempt({
+      questions: questions as unknown as ScorableQuestion[],
+      answers: answers as unknown as SubmittedAnswer[],
+      passingMarks: testRow.passing_marks,
+      negativeMarkingEnabled: Boolean(testRow.negative_marking),
+    });
 
-  const answers = db
-    .prepare(
-      'SELECT question_id, selected_answer, time_spent_seconds FROM test_attempt_answers WHERE attempt_id = ?'
-    )
-    .all(attemptId) as unknown as SubmittedAnswer[];
+    const nowIso = new Date().toISOString();
+    const startedMs = new Date(attempt.started_at).getTime();
+    const deadlineMs = new Date(attempt.server_deadline_at).getTime();
+    const effectiveEndMs = Math.min(Date.now(), deadlineMs);
+    const timeTaken = Math.max(
+      1,
+      Math.min(testRow.duration_seconds, Math.round((effectiveEndMs - startedMs) / 1000))
+    );
 
-  const evaluation = evaluateAttempt({
-    questions,
-    answers,
-    passingMarks: testRow.passing_marks,
-    negativeMarkingEnabled: Boolean(testRow.negative_marking),
-  });
-
-  const nowIso = new Date().toISOString();
-  const startedMs = new Date(attempt.started_at).getTime();
-  const deadlineMs = new Date(attempt.server_deadline_at).getTime();
-  const effectiveEndMs = mode === 'auto_submitted' ? Math.min(Date.now(), deadlineMs) : Math.min(Date.now(), deadlineMs);
-  const timeTaken = Math.max(1, Math.min(testRow.duration_seconds, Math.round((effectiveEndMs - startedMs) / 1000)));
-
-    // Re-check inside the same transaction for strict idempotency under concurrency
-    const raceCheck = db
-      .prepare('SELECT * FROM test_results WHERE attempt_id = ?')
-      .get(attemptId) as Record<string, unknown> | undefined;
-    if (raceCheck) {
-      db.exec('COMMIT');
-      return raceCheck;
+    const update = await transaction.execute(
+      `UPDATE test_attempts SET status = ?, submitted_at = ?, time_taken_seconds = ?
+       WHERE id = ? AND status = 'in_progress'`,
+      [mode, nowIso, timeTaken, attemptId]
+    );
+    if (update.affectedRows !== 1) {
+      const racedResult = (await transaction.query<Record<string, unknown>>(
+        'SELECT * FROM test_results WHERE attempt_id = ?', [attemptId]
+      ))[0];
+      if (racedResult) return racedResult;
+      throw new Error('Attempt state changed during finalization.');
     }
 
-    db.prepare(
-      `UPDATE test_attempts
-       SET status = ?, submitted_at = ?, time_taken_seconds = ?
-       WHERE id = ?`
-    ).run(mode, nowIso, timeTaken, attemptId);
-
-    db.prepare(`
-      INSERT INTO test_results (
+    await transaction.execute(
+      `INSERT INTO test_results (
         attempt_id, test_id, user_id, scoring_rule_version_id,
         total_questions, attempted_questions, correct_answers, incorrect_answers, unattempted_questions,
         positive_marks, negative_marks, final_score, max_marks, accuracy, time_taken_seconds, passed,
         subject_breakdown_json, section_breakdown_json, strong_subjects_json, weak_subjects_json, question_results_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      attemptId,
-      attempt.test_id,
-      attempt.user_id,
-      attempt.scoring_rule_version_id,
-      evaluation.total_questions,
-      evaluation.attempted_questions,
-      evaluation.correct_answers,
-      evaluation.incorrect_answers,
-      evaluation.unattempted_questions,
-      evaluation.positive_marks,
-      evaluation.negative_marks,
-      evaluation.final_score,
-      evaluation.max_marks,
-      evaluation.accuracy,
-      timeTaken,
-      evaluation.passed ? 1 : 0,
-      JSON.stringify(evaluation.subject_breakdown),
-      JSON.stringify(evaluation.section_breakdown),
-      JSON.stringify(evaluation.strong_subjects),
-      JSON.stringify(evaluation.weak_subjects),
-      JSON.stringify(evaluation.question_results)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        attemptId, attempt.test_id, attempt.user_id, attempt.scoring_rule_version_id,
+        evaluation.total_questions, evaluation.attempted_questions, evaluation.correct_answers,
+        evaluation.incorrect_answers, evaluation.unattempted_questions, evaluation.positive_marks,
+        evaluation.negative_marks, evaluation.final_score, evaluation.max_marks, evaluation.accuracy,
+        timeTaken, evaluation.passed ? 1 : 0,
+        JSON.stringify(evaluation.subject_breakdown), JSON.stringify(evaluation.section_breakdown),
+        JSON.stringify(evaluation.strong_subjects), JSON.stringify(evaluation.weak_subjects),
+        JSON.stringify(evaluation.question_results),
+      ]
     );
 
-    recomputeTestLeaderboard(attempt.test_id);
+    await recomputeTestLeaderboard(transaction, attempt.test_id);
+    await transaction.execute(
+      `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        attempt.user_id, actorEmail,
+        mode === 'auto_submitted' ? 'cbt.attempt_auto_submitted' : 'cbt.attempt_submitted',
+        'test_attempt', String(attemptId),
+        `Score: ${evaluation.final_score}/${evaluation.max_marks} (${evaluation.accuracy}%)`,
+        ipAddress,
+      ]
+    );
 
-    logAudit(db, {
-      actorUserId: attempt.user_id,
-      actorEmail,
-      action: mode === 'auto_submitted' ? 'cbt.attempt_auto_submitted' : 'cbt.attempt_submitted',
-      entityType: 'test_attempt',
-      entityId: attemptId,
-      details: `Score: ${evaluation.final_score}/${evaluation.max_marks} (${evaluation.accuracy}%)`,
-      ipAddress,
-    });
-
-    db.exec('COMMIT');
-    return db.prepare('SELECT * FROM test_results WHERE attempt_id = ?').get(attemptId) as Record<string, unknown>;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
+    const result = (await transaction.query<Record<string, unknown>>(
+      'SELECT * FROM test_results WHERE attempt_id = ?', [attemptId]
+    ))[0];
+    if (!result) throw new Error('Finalized result could not be loaded.');
+    return result;
+  });
 }
 
 export function createPhase2Router() {
@@ -579,18 +529,14 @@ export function createPhase2Router() {
   // ---------------------------------------------------------------------------
   // 2. CBT EXAMINATION ENGINE (AUTHENTICATED, SERVER-AUTHORITATIVE)
   // ---------------------------------------------------------------------------
-  router.post('/cbt/tests/:testId/start', requireAuth, (req: AuthedRequest, res) => {
-    const db = getDb();
+  router.post('/cbt/tests/:testId/start', requireAuth, async (req: AuthedRequest, res) => {
     const testId = Number(req.params.testId);
     const userId = req.user!.id;
+    if (!Number.isSafeInteger(testId) || testId <= 0) return res.status(400).json({ error: 'Invalid test ID.' });
 
-    const testRow = db
-      .prepare('SELECT * FROM tests WHERE id = ? AND is_published = 1')
-      .get(testId) as Record<string, unknown> | undefined;
-
-    if (!testRow) {
-      return res.status(404).json({ error: 'Published examination not found.' });
-    }
+    const db = getDb();
+    const testRow = db.prepare('SELECT * FROM tests WHERE id = ? AND is_published = 1').get(testId) as Record<string, unknown> | undefined;
+    if (!testRow) return res.status(404).json({ error: 'Published examination not found.' });
 
     const nowMs = Date.now();
     if (testRow.starts_at && new Date(String(testRow.starts_at)).getTime() > nowMs) {
@@ -603,105 +549,84 @@ export function createPhase2Router() {
     let bonusAttempts = 0;
     if (Number(testRow.is_free) === 0) {
       const entitlement = checkPaidTestEntitlement(
-        req.user!,
-        testId,
-        testRow.test_series_id ? Number(testRow.test_series_id) : null
+        req.user!, testId, testRow.test_series_id ? Number(testRow.test_series_id) : null
       );
       if (!entitlement.allowed) {
         return res.status(402).json({
           error: entitlement.reason || 'Paid test access is required.',
-          paymentRequired: true,
-          testId,
+          paymentRequired: true, testId,
           testSeriesId: testRow.test_series_id ? Number(testRow.test_series_id) : null,
         });
       }
       bonusAttempts = entitlement.bonusAttempts;
     }
 
-    // Check existing in-progress attempt
-    const activeAttempt = db
-      .prepare(
-        `SELECT * FROM test_attempts WHERE test_id = ? AND user_id = ? AND status = 'in_progress' ORDER BY id DESC LIMIT 1`
-      )
-      .get(testId, userId) as
-      | {
-          id: number;
-          server_deadline_at: string;
-        }
-      | undefined;
-
-    if (activeAttempt) {
-      if (isAttemptExpired(activeAttempt.server_deadline_at)) {
-        finalizeAttemptSubmission(activeAttempt.id, 'auto_submitted', req.user!.email, getClientIp(req));
-      } else {
-        return res.json({ attemptId: activeAttempt.id, resumed: true });
+    const createOrResume = async () => withAuthTransaction(async (tx) => {
+      const active = (await tx.query<{ id: number; server_deadline_at: string }>(
+        `SELECT id, server_deadline_at FROM test_attempts
+         WHERE test_id = ? AND user_id = ? AND status = 'in_progress'
+         ORDER BY id DESC LIMIT 1`,
+        [testId, userId]
+      ))[0];
+      if (active) {
+        if (isAttemptExpired(active.server_deadline_at)) return { kind: 'expired' as const, attemptId: active.id };
+        return { kind: 'resumed' as const, attemptId: active.id };
       }
-    }
 
-    // Enforce attempt limits (including active subscription bonus attempts)
-    const completedCount = (
-      db
-        .prepare('SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ? AND user_id = ?')
-        .get(testId, userId) as { c: number }
-    ).c;
+      const countRows = await tx.query<{ c: number }>(
+        'SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ? AND user_id = ?', [testId, userId]
+      );
+      const completedCount = Number(countRows[0]?.c || 0);
+      if (completedCount >= Number(testRow.attempt_limit || 5) + bonusAttempts) {
+        return { kind: 'limit' as const };
+      }
+      const qRows = await tx.query<{ question_id: number }>(
+        'SELECT question_id FROM test_questions WHERE test_id = ? ORDER BY sort_order ASC', [testId]
+      );
+      if (!qRows.length) return { kind: 'empty' as const };
 
-    if (completedCount >= Number(testRow.attempt_limit || 5) + bonusAttempts) {
-      return res.status(403).json({ error: 'Maximum attempt limit reached for this examination.' });
-    }
-
-    // Load test questions
-    const qRows = db
-      .prepare('SELECT question_id FROM test_questions WHERE test_id = ? ORDER BY sort_order ASC')
-      .all(testId) as Array<{ question_id: number }>;
-
-    if (qRows.length === 0) {
-      return res.status(400).json({ error: 'This test has no questions configured yet.' });
-    }
-
-    let orderedIds = qRows.map((r) => r.question_id);
-    if (testRow.randomize_questions) {
-      orderedIds = shuffleArray(orderedIds);
-    }
-
-    const durationSec = Number(testRow.duration_seconds || 900);
-    const startedAt = new Date().toISOString();
-    const deadlineAt = new Date(Date.now() + durationSec * 1000).toISOString();
-    const idempotencyKey = generateOpaqueToken(16);
-
-    const ins = db
-      .prepare(
+      let orderedIds = qRows.map((row) => row.question_id);
+      if (testRow.randomize_questions) orderedIds = shuffleArray(orderedIds);
+      const durationSec = Number(testRow.duration_seconds || 900);
+      const startedAt = new Date().toISOString();
+      const deadlineAt = new Date(Date.now() + durationSec * 1000).toISOString();
+      const idempotencyKey = generateOpaqueToken(16);
+      const inserted = await tx.execute(
         `INSERT INTO test_attempts (
           test_id, user_id, scoring_rule_version_id, attempt_number,
           started_at, server_deadline_at, status, question_order_json, idempotency_key
-        ) VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, ?)`
-      )
-      .run(
-        testId,
-        userId,
-        Number(testRow.scoring_rule_version_id || 1),
-        completedCount + 1,
-        startedAt,
-        deadlineAt,
-        JSON.stringify(orderedIds),
-        idempotencyKey
+        ) VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, ?)`,
+        [
+          testId, userId, Number(testRow.scoring_rule_version_id || 1), completedCount + 1,
+          startedAt, deadlineAt, JSON.stringify(orderedIds), idempotencyKey,
+        ]
       );
-
-    const attemptId = Number(ins.lastInsertRowid);
-    logAudit(db, {
-      actorUserId: userId,
-      actorEmail: req.user!.email,
-      action: 'cbt.attempt_started',
-      entityType: 'test_attempt',
-      entityId: attemptId,
-      details: `Started test #${testId} (Attempt #${completedCount + 1})`,
-      ipAddress: getClientIp(req),
+      const attemptId = inserted.insertId;
+      await tx.execute(
+        `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          userId, req.user!.email, 'cbt.attempt_started', 'test_attempt', String(attemptId),
+          `Started test #${testId} (Attempt #${completedCount + 1})`, getClientIp(req),
+        ]
+      );
+      return { kind: 'created' as const, attemptId };
     });
 
-    return res.status(201).json({ attemptId, resumed: false });
+    let outcome = await createOrResume();
+    if (outcome.kind === 'expired') {
+      await finalizeAttemptSubmission(outcome.attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+      outcome = await createOrResume();
+    }
+    if (outcome.kind === 'limit') return res.status(403).json({ error: 'Maximum attempt limit reached for this examination.' });
+    if (outcome.kind === 'empty') return res.status(400).json({ error: 'This test has no questions configured yet.' });
+    return res.status(outcome.kind === 'created' ? 201 : 200).json({
+      attemptId: outcome.attemptId, resumed: outcome.kind === 'resumed',
+    });
   });
 
   // Load Active CBT Attempt (STRICTLY STRIPS correct_answer & explanations!)
-  router.get('/cbt/attempts/:attemptId', requireAuth, (req: AuthedRequest, res) => {
+  router.get('/cbt/attempts/:attemptId', requireAuth, async (req: AuthedRequest, res) => {
     const db = getDb();
     const attemptId = Number(req.params.attemptId);
     const attempt = db
@@ -715,7 +640,7 @@ export function createPhase2Router() {
 
     // Auto-submit immediately if deadline has passed on the server
     if (attempt.status === 'in_progress' && isAttemptExpired(String(attempt.server_deadline_at))) {
-      finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+      await finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
       return res.json({ expired: true, status: 'auto_submitted', attemptId });
     }
 
@@ -783,94 +708,69 @@ export function createPhase2Router() {
   });
 
   // Incremental Answer Auto-Save (Server Timing & Ownership Verified)
-  router.put('/cbt/attempts/:attemptId/answer', requireAuth, cbtSaveRateLimit, (req: AuthedRequest, res) => {
-    const db = getDb();
+  router.put('/cbt/attempts/:attemptId/answer', requireAuth, cbtSaveRateLimit, async (req: AuthedRequest, res) => {
     const attemptId = Number(req.params.attemptId);
     const questionId = Number(req.body?.question_id);
     const selectedAnswer =
       req.body?.selected_answer === null || req.body?.selected_answer === undefined
-        ? null
-        : String(req.body.selected_answer).slice(0, 200);
-    const paletteStatus = ['not_answered', 'answered', 'marked_review', 'answered_marked'].includes(
-      req.body?.palette_status
-    )
-      ? req.body.palette_status
-      : selectedAnswer
-      ? 'answered'
-      : 'not_answered';
+        ? null : String(req.body.selected_answer).slice(0, 200);
+    const paletteStatus = ['not_answered', 'answered', 'marked_review', 'answered_marked'].includes(req.body?.palette_status)
+      ? req.body.palette_status : selectedAnswer ? 'answered' : 'not_answered';
     const requestedTimeSpent = Number(req.body?.time_spent_seconds ?? 0);
-    const timeSpent = Number.isFinite(requestedTimeSpent)
-      ? Math.max(0, Math.min(7200, requestedTimeSpent))
-      : 0;
+    const timeSpent = Number.isFinite(requestedTimeSpent) ? Math.max(0, Math.min(7200, requestedTimeSpent)) : 0;
 
     if (!Number.isSafeInteger(attemptId) || attemptId <= 0 || !Number.isSafeInteger(questionId) || questionId <= 0) {
       return res.status(400).json({ error: 'A valid attempt and question ID are required.' });
     }
 
-    // Serialize answer writes with final submission. Re-read state after acquiring the write lock.
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const attempt = db
-        .prepare('SELECT id, test_id, user_id, status, server_deadline_at FROM test_attempts WHERE id = ?')
-        .get(attemptId) as
-        | { id: number; test_id: number; user_id: number; status: string; server_deadline_at: string }
-        | undefined;
+    const outcome = await withAuthTransaction(async (tx) => {
+      const attempt = (await tx.query<{
+        id: number; test_id: number; user_id: number; status: string; server_deadline_at: string;
+      }>(
+        'SELECT id, test_id, user_id, status, server_deadline_at FROM test_attempts WHERE id = ?', [attemptId]
+      ))[0];
+      if (!attempt) return { kind: 'missing' as const };
+      if (attempt.user_id !== req.user!.id) return { kind: 'forbidden' as const };
+      if (attempt.status !== 'in_progress') return { kind: 'submitted' as const, status: attempt.status };
+      if (isAttemptExpired(attempt.server_deadline_at)) return { kind: 'expired' as const };
+      const validQuestion = (await tx.query<{ id: number }>(
+        'SELECT id FROM test_questions WHERE test_id = ? AND question_id = ?', [attempt.test_id, questionId]
+      ))[0];
+      if (!validQuestion) return { kind: 'invalid_question' as const };
 
-      if (!attempt) {
-        db.exec('ROLLBACK');
-        return res.status(404).json({ error: 'Attempt not found.' });
-      }
-      if (attempt.user_id !== req.user!.id) {
-        db.exec('ROLLBACK');
-        return res.status(403).json({ error: 'Unauthorized attempt modification.' });
-      }
-      if (attempt.status !== 'in_progress') {
-        db.exec('ROLLBACK');
-        return res.status(409).json({ error: 'Attempt is already submitted.', status: attempt.status });
-      }
-
-      if (isAttemptExpired(attempt.server_deadline_at)) {
-        db.exec('ROLLBACK');
-        finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
-        return res.status(409).json({
-          error: 'Time expired. Your examination has been automatically submitted.',
-          expired: true,
-        });
-      }
-
-      // Verify question belongs to this test
-      const validQ = db
-        .prepare('SELECT id FROM test_questions WHERE test_id = ? AND question_id = ?')
-        .get(attempt.test_id, questionId);
-      if (!validQ) {
-        db.exec('ROLLBACK');
-        return res.status(400).json({ error: 'Question does not belong to this examination.' });
-      }
-
-      db.prepare(`
-        INSERT INTO test_attempt_answers (attempt_id, question_id, selected_answer, palette_status, time_spent_seconds, updated_at)
-        VALUES (?, ?, ?, ?, ?, datetime('now'))
-        ON CONFLICT(attempt_id, question_id) DO UPDATE SET
+      const updatedAt = new Date().toISOString();
+      await tx.execute(
+        `INSERT INTO test_attempt_answers
+          (attempt_id, question_id, selected_answer, palette_status, time_spent_seconds, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(attempt_id, question_id) DO UPDATE SET
           selected_answer = excluded.selected_answer,
           palette_status = excluded.palette_status,
           time_spent_seconds = excluded.time_spent_seconds,
-          updated_at = datetime('now')
-      `).run(attemptId, questionId, selectedAnswer, paletteStatus, timeSpent);
+          updated_at = excluded.updated_at`,
+        [attemptId, questionId, selectedAnswer, paletteStatus, timeSpent, updatedAt]
+      );
+      return { kind: 'saved' as const, deadline: attempt.server_deadline_at };
+    });
 
-      db.exec('COMMIT');
-      return res.json({
-        ok: true,
-        server_now: new Date().toISOString(),
-        remaining_seconds: computeRemainingSeconds(attempt.server_deadline_at),
+    if (outcome.kind === 'missing') return res.status(404).json({ error: 'Attempt not found.' });
+    if (outcome.kind === 'forbidden') return res.status(403).json({ error: 'Unauthorized attempt modification.' });
+    if (outcome.kind === 'submitted') return res.status(409).json({ error: 'Attempt is already submitted.', status: outcome.status });
+    if (outcome.kind === 'invalid_question') return res.status(400).json({ error: 'Question does not belong to this examination.' });
+    if (outcome.kind === 'expired') {
+      await finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+      return res.status(409).json({
+        error: 'Time expired. Your examination has been automatically submitted.', expired: true,
       });
-    } catch (err) {
-      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-      throw err;
     }
+    return res.json({
+      ok: true, server_now: new Date().toISOString(),
+      remaining_seconds: computeRemainingSeconds(outcome.deadline),
+    });
   });
 
   // Idempotent Transactional Exam Submission
-  router.post('/cbt/attempts/:attemptId/submit', requireAuth, (req: AuthedRequest, res) => {
+  router.post('/cbt/attempts/:attemptId/submit', requireAuth, async (req: AuthedRequest, res) => {
     const db = getDb();
     const attemptId = Number(req.params.attemptId);
     const attempt = db
@@ -885,12 +785,12 @@ export function createPhase2Router() {
     }
 
     const mode = isAttemptExpired(attempt.server_deadline_at) ? 'auto_submitted' : 'submitted';
-    const result = finalizeAttemptSubmission(attemptId, mode, req.user!.email, getClientIp(req));
+    const result = await finalizeAttemptSubmission(attemptId, mode, req.user!.email, getClientIp(req));
     return res.json({ ok: true, attemptId, status: mode, resultId: result.id });
   });
 
   // Result, Authorized Answer Key, Bilingual Explanations & Leaderboard
-  router.get('/cbt/attempts/:attemptId/result', requireAuth, (req: AuthedRequest, res) => {
+  router.get('/cbt/attempts/:attemptId/result', requireAuth, async (req: AuthedRequest, res) => {
     const db = getDb();
     const attemptId = Number(req.params.attemptId);
     const attempt = db
@@ -906,7 +806,7 @@ export function createPhase2Router() {
 
     if (attempt.status === 'in_progress') {
       if (isAttemptExpired(String(attempt.server_deadline_at))) {
-        finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
+        await finalizeAttemptSubmission(attemptId, 'auto_submitted', req.user!.email, getClientIp(req));
       } else {
         return res.status(400).json({ error: 'Result is not available until the examination is submitted.' });
       }
@@ -1092,7 +992,7 @@ export function createPhase2Router() {
   // ---------------------------------------------------------------------------
   // 3. STUDENT PHASE 2 HUB & PERFORMANCE ANALYTICS
   // ---------------------------------------------------------------------------
-  router.get('/student/exams-hub', requireAuth, (req: AuthedRequest, res) => {
+  router.get('/student/exams-hub', requireAuth, async (req: AuthedRequest, res) => {
     const db = getDb();
     const userId = req.user!.id;
 
@@ -1102,7 +1002,7 @@ export function createPhase2Router() {
       .all(userId) as Array<{ id: number; server_deadline_at: string }>;
     for (const oa of openAttempts) {
       if (isAttemptExpired(oa.server_deadline_at)) {
-        finalizeAttemptSubmission(oa.id, 'auto_submitted', req.user!.email, getClientIp(req));
+        await finalizeAttemptSubmission(oa.id, 'auto_submitted', req.user!.email, getClientIp(req));
       }
     }
 
@@ -2217,25 +2117,25 @@ export function createPhase2Router() {
     res.json({ attempts });
   });
 
-  router.put('/admin/tests/:id/leaderboard-settings', requirePermission('tests.manage'), (req: AuthedRequest, res) => {
+  router.put('/admin/tests/:id/leaderboard-settings', requirePermission('tests.manage'), async (req: AuthedRequest, res) => {
     const testId = Number(req.params.id);
-    const db = getDb();
+    if (!Number.isSafeInteger(testId) || testId <= 0) return res.status(400).json({ error: 'Invalid test ID.' });
     const isPublic = req.body?.leaderboard_public ? 1 : 0;
     const isFinal = req.body?.leaderboard_finalized ? 1 : 0;
-    db.prepare('UPDATE tests SET leaderboard_public = ?, leaderboard_finalized = ? WHERE id = ?').run(
-      isPublic,
-      isFinal,
-      testId
-    );
-    recomputeTestLeaderboard(testId);
-    logAudit(db, {
-      actorUserId: req.user!.id,
-      actorEmail: req.user!.email,
-      action: 'leaderboard.settings_updated',
-      entityType: 'test',
-      entityId: testId,
-      details: `public=${isPublic}, finalized=${isFinal}`,
-      ipAddress: getClientIp(req),
+    await withAuthTransaction(async (tx) => {
+      await tx.execute(
+        'UPDATE tests SET leaderboard_public = ?, leaderboard_finalized = ? WHERE id = ?',
+        [isPublic, isFinal, testId]
+      );
+      await recomputeTestLeaderboard(tx, testId);
+      await tx.execute(
+        `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user!.id, req.user!.email, 'leaderboard.settings_updated', 'test', String(testId),
+          `public=${isPublic}, finalized=${isFinal}`, getClientIp(req),
+        ]
+      );
     });
     return res.json({ ok: true });
   });
