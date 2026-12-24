@@ -76,7 +76,7 @@ test('Phase 7 APIs: Exam Arena, Rank Predictor, Leaderboards, AI Validation, and
     const stuToken = stuReg.data.token;
 
     // 3. Public Arena battles list includes seeded battles
-    const battlesRes = await reqJson<{ battles: Array<{ id: number; phase: string; access_tier: string; question_count: number }> }>(
+    const battlesRes = await reqJson<{ battles: Array<{ id: number; test_id: number; ends_at: string; phase: string; access_tier: string; question_count: number; max_participants: number; remaining_slots: number }> }>(
       base,
       'GET',
       '/api/public/arena/battles',
@@ -94,11 +94,78 @@ test('Phase 7 APIs: Exam Arena, Rank Predictor, Leaderboards, AI Validation, and
     });
     assert.equal(regFree.status, 200);
 
-    const startFree = await reqJson<{ attemptId: number }>(base, 'POST', `/api/student/arena/battles/${liveFree.id}/start`, {
+    const db = getDb();
+    db.prepare('UPDATE live_battles SET max_participants = 1 WHERE id = ?').run(liveFree.id);
+    const duplicateRegistration = await reqJson(base, 'POST', `/api/student/arena/battles/${liveFree.id}/register`, {
+      token: stuToken,
+    });
+    assert.equal(duplicateRegistration.status, 200);
+
+    const secondStudent = await reqJson<{ token: string }> (base, 'POST', '/api/auth/register', {
+      body: { name: 'Second Student', email: 'second-p7@example.com', password: 'StudentPassword123!' },
+    });
+    assert.equal(secondStudent.status, 201);
+    const fullBattleRegistration = await reqJson<{ code: string }>(
+      base, 'POST', `/api/student/arena/battles/${liveFree.id}/register`, { token: secondStudent.data.token }
+    );
+    assert.equal(fullBattleRegistration.status, 409);
+    assert.equal(fullBattleRegistration.data.code, 'BATTLE_FULL');
+
+    const startFree = await reqJson<{ attemptId: number; deadline: string }>(base, 'POST', `/api/student/arena/battles/${liveFree.id}/start`, {
       token: stuToken,
     });
     assert.equal(startFree.status, 201);
     assert.ok(startFree.data.attemptId > 0);
+    assert.ok(Date.parse(startFree.data.deadline) <= Date.parse(liveFree.ends_at));
+
+    const resumedFree = await reqJson<{ attemptId: number; resumed?: boolean }>(
+      base, 'POST', `/api/student/arena/battles/${liveFree.id}/start`, { token: stuToken }
+    );
+    assert.equal(resumedFree.status, 200);
+    assert.equal(resumedFree.data.resumed, true);
+    assert.equal(resumedFree.data.attemptId, startFree.data.attemptId);
+
+    const invalidCapacity = await reqJson<{ error: string }>(base, 'POST', '/api/admin/arena/battles', {
+      token: adminToken,
+      body: {
+        test_id: liveFree.test_id,
+        title_en: 'Invalid capacity battle',
+        starts_at: new Date(Date.now() - 60_000).toISOString(),
+        ends_at: new Date(Date.now() + 600_000).toISOString(),
+        max_participants: 1,
+      },
+    });
+    assert.equal(invalidCapacity.status, 400);
+
+    const secondBattle = await reqJson<{ id: number }>(base, 'POST', '/api/admin/arena/battles', {
+      token: adminToken,
+      body: {
+        test_id: liveFree.test_id,
+        title_en: 'Independent battle attempt',
+        starts_at: new Date(Date.now() - 60_000).toISOString(),
+        ends_at: new Date(Date.now() + 600_000).toISOString(),
+        max_participants: 10,
+      },
+    });
+    assert.equal(secondBattle.status, 201);
+    const secondBattleStart = await reqJson<{ attemptId: number }>(
+      base, 'POST', `/api/student/arena/battles/${secondBattle.data.id}/start`, { token: stuToken }
+    );
+    assert.equal(secondBattleStart.status, 201);
+    assert.notEqual(secondBattleStart.data.attemptId, startFree.data.attemptId);
+
+    db.prepare("UPDATE live_battles SET ends_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 1_000).toISOString(), secondBattle.data.id);
+    const endedBattleStart = await reqJson<{ code: string }>(
+      base, 'POST', `/api/student/arena/battles/${secondBattle.data.id}/start`, { token: stuToken }
+    );
+    assert.equal(endedBattleStart.status, 409);
+    assert.equal(endedBattleStart.data.code, 'BATTLE_ENDED');
+
+    const endedBattleRegister = await reqJson(
+      base, 'POST', `/api/student/arena/battles/${secondBattle.data.id}/register`, { token: secondStudent.data.token }
+    );
+    assert.equal(endedBattleRegister.status, 409);
 
     // 5. Paid series battle blocks unenrolled student
     const paidBattle = battlesRes.data.battles.find((b) => b.access_tier === 'paid_series');

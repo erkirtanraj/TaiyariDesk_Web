@@ -339,6 +339,7 @@ export function createPhase7Router() {
         secondsUntilStart: timing.secondsUntilStart,
         secondsUntilEnd: timing.secondsUntilEnd,
         total_display_participants: Number(row.estimated_participants || 0) + Number(row.registered_count || 0),
+        remaining_slots: Math.max(0, Number(row.max_participants || 500) - Number(row.registered_count || 0)),
         is_registered: isRegistered,
         has_access: hasAccess,
         my_attempt_id: myAttemptId,
@@ -356,10 +357,17 @@ export function createPhase7Router() {
   router.post('/student/arena/battles/:id/register', requireAuth, (req: AuthedRequest, res) => {
     const db = getDb();
     const battleId = Number(req.params.id);
+    if (!Number.isSafeInteger(battleId) || battleId <= 0) return res.status(400).json({ error: 'Invalid battle id.' });
     const battle = db
-      .prepare('SELECT id, title_en, access_tier, test_series_id FROM live_battles WHERE id = ?')
-      .get(battleId) as { id: number; title_en: string; access_tier: string; test_series_id: number | null } | undefined;
+      .prepare('SELECT id, title_en, access_tier, test_series_id, starts_at, ends_at, max_participants FROM live_battles WHERE id = ?')
+      .get(battleId) as {
+        id: number; title_en: string; access_tier: string; test_series_id: number | null;
+        starts_at: string; ends_at: string; max_participants: number;
+      } | undefined;
     if (!battle) return res.status(404).json({ error: 'Live battle not found.' });
+    if (getBattlePhase(battle.starts_at, battle.ends_at).phase === 'ended') {
+      return res.status(409).json({ error: 'Registration for this battle has closed.' });
+    }
 
     const isFreeWeekly = battle.access_tier === 'free_weekly';
     if (!isFreeWeekly && !isGlobalAdmin(req.user) && !hasPaidSeriesAccess(db, req.user!.id, battle.test_series_id)) {
@@ -369,18 +377,37 @@ export function createPhase7Router() {
       });
     }
 
-    db.prepare(
-      `INSERT INTO live_battle_registrations (battle_id, user_id, reminder_enabled)
-       VALUES (?, ?, 1)
-       ON CONFLICT(battle_id, user_id) DO UPDATE SET reminder_enabled = 1`
-    ).run(battleId, req.user!.id);
-
-    return res.json({ ok: true, registered: true });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = db.prepare('SELECT id FROM live_battle_registrations WHERE battle_id = ? AND user_id = ?')
+        .get(battleId, req.user!.id);
+      if (existing) {
+        db.exec('COMMIT');
+        return res.json({ ok: true, registered: true, already_registered: true });
+      }
+      const registeredCount = (db.prepare('SELECT COUNT(*) AS count FROM live_battle_registrations WHERE battle_id = ?')
+        .get(battleId) as { count: number }).count;
+      const capacity = Math.max(1, Number(battle.max_participants) || 500);
+      if (registeredCount >= capacity) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'This live battle has reached its participant limit.', code: 'BATTLE_FULL', capacity });
+      }
+      db.prepare(
+        `INSERT INTO live_battle_registrations (battle_id, user_id, reminder_enabled)
+         VALUES (?, ?, 1)`
+      ).run(battleId, req.user!.id);
+      db.exec('COMMIT');
+      return res.json({ ok: true, registered: true, already_registered: false, remaining_slots: Math.max(0, capacity - registeredCount - 1) });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
+    }
   });
 
   router.post('/student/arena/battles/:id/start', requireAuth, (req: AuthedRequest, res) => {
     const db = getDb();
     const battleId = Number(req.params.id);
+    if (!Number.isSafeInteger(battleId) || battleId <= 0) return res.status(400).json({ error: 'Invalid battle id.' });
     const battle = db
       .prepare(
         `SELECT lb.*, t.duration_seconds, t.scoring_rule_version_id
@@ -389,20 +416,18 @@ export function createPhase7Router() {
          WHERE lb.id = ?`
       )
       .get(battleId) as {
-      id: number;
-      test_id: number;
-      test_series_id: number | null;
-      access_tier: string;
-      starts_at: string;
-      ends_at: string;
-      duration_seconds: number;
-      scoring_rule_version_id: number;
-    } | undefined;
+        id: number; test_id: number; test_series_id: number | null; access_tier: string;
+        starts_at: string; ends_at: string; duration_seconds: number; scoring_rule_version_id: number;
+        max_participants: number;
+      } | undefined;
     if (!battle) return res.status(404).json({ error: 'Live battle not found.' });
 
     const timing = getBattlePhase(battle.starts_at, battle.ends_at);
-    if (timing.phase === 'upcoming') {
-      return res.status(400).json({ error: 'This live mock battle has not started yet. Register now for reminder.' });
+    if (timing.phase !== 'live') {
+      return res.status(409).json({
+        error: timing.phase === 'upcoming' ? 'This live battle has not started yet.' : 'This live battle has ended.',
+        code: timing.phase === 'upcoming' ? 'BATTLE_NOT_STARTED' : 'BATTLE_ENDED',
+      });
     }
 
     const isFreeWeekly = battle.access_tier === 'free_weekly';
@@ -416,58 +441,69 @@ export function createPhase7Router() {
     const qRows = db
       .prepare('SELECT question_id FROM test_questions WHERE test_id = ? ORDER BY sort_order ASC, id ASC')
       .all(battle.test_id) as Array<{ question_id: number }>;
-    if (qRows.length === 0) {
-      return res.status(400).json({ error: 'This live battle has no published questions configured yet.' });
-    }
+    if (qRows.length === 0) return res.status(400).json({ error: 'This live battle has no published questions configured yet.' });
 
-    // Resume existing in-progress attempt if present
-    const active = db
-      .prepare(
-        `SELECT id FROM test_attempts
-         WHERE test_id = ? AND user_id = ? AND status = 'in_progress'
-         ORDER BY id DESC LIMIT 1`
-      )
-      .get(battle.test_id, req.user!.id) as { id: number } | undefined;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      let registration = db.prepare(
+        'SELECT id, attempt_id FROM live_battle_registrations WHERE battle_id = ? AND user_id = ?'
+      ).get(battleId, req.user!.id) as { id: number; attempt_id: number | null } | undefined;
+      if (!registration) {
+        const registeredCount = (db.prepare('SELECT COUNT(*) AS count FROM live_battle_registrations WHERE battle_id = ?')
+          .get(battleId) as { count: number }).count;
+        const capacity = Math.max(1, Number(battle.max_participants) || 500);
+        if (registeredCount >= capacity) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'This live battle has reached its participant limit.', code: 'BATTLE_FULL', capacity });
+        }
+        const inserted = db.prepare(
+          'INSERT INTO live_battle_registrations (battle_id, user_id, reminder_enabled) VALUES (?, ?, 1)'
+        ).run(battleId, req.user!.id);
+        registration = { id: Number(inserted.lastInsertRowid), attempt_id: null };
+      }
 
-    let attemptId: number;
-    if (active) {
-      attemptId = active.id;
-    } else {
+      if (registration.attempt_id) {
+        const prior = db.prepare('SELECT id, status FROM test_attempts WHERE id = ? AND user_id = ? AND test_id = ?')
+          .get(registration.attempt_id, req.user!.id, battle.test_id) as { id: number; status: string } | undefined;
+        if (prior?.status === 'in_progress') {
+          db.exec('COMMIT');
+          return res.status(200).json({ attemptId: prior.id, testId: battle.test_id, resumed: true });
+        }
+        if (prior) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({ error: 'You have already completed or expired this battle attempt.', code: 'BATTLE_ATTEMPT_USED' });
+        }
+      }
+
       const attemptCount = (
-        db.prepare('SELECT COUNT(*) as c FROM test_attempts WHERE test_id = ? AND user_id = ?').get(battle.test_id, req.user!.id) as { c: number }
+        db.prepare('SELECT COUNT(*) AS c FROM test_attempts WHERE test_id = ? AND user_id = ?')
+          .get(battle.test_id, req.user!.id) as { c: number }
       ).c;
       const now = new Date();
-      const deadline = new Date(now.getTime() + Math.max(300, Number(battle.duration_seconds || 1800)) * 1000);
+      const battleEndMs = Date.parse(battle.ends_at);
+      const remainingBattleSeconds = Math.max(1, Math.floor((battleEndMs - now.getTime()) / 1000));
+      const durationSeconds = Math.max(1, Math.min(Number(battle.duration_seconds) || 1800, remainingBattleSeconds));
+      const deadline = new Date(now.getTime() + durationSeconds * 1000);
       const qOrder = JSON.stringify(qRows.map((q) => q.question_id));
-      const key = `battle-${battleId}-${req.user!.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-
-      const ins = db
-        .prepare(
-          `INSERT INTO test_attempts (
-             test_id, user_id, scoring_rule_version_id, attempt_number,
-             started_at, server_deadline_at, status, question_order_json, idempotency_key
-           ) VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, ?)`
-        )
-        .run(
-          battle.test_id,
-          req.user!.id,
-          Number(battle.scoring_rule_version_id || 1),
-          attemptCount + 1,
-          now.toISOString(),
-          deadline.toISOString(),
-          qOrder,
-          key
-        );
-      attemptId = Number(ins.lastInsertRowid);
+      const key = `battle-${battleId}-${req.user!.id}-${crypto.randomBytes(16).toString('hex')}`;
+      const ins = db.prepare(
+        `INSERT INTO test_attempts (
+           test_id, user_id, scoring_rule_version_id, attempt_number,
+           started_at, server_deadline_at, status, question_order_json, idempotency_key
+         ) VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?, ?)`
+      ).run(
+        battle.test_id, req.user!.id, Number(battle.scoring_rule_version_id || 1),
+        attemptCount + 1, now.toISOString(), deadline.toISOString(), qOrder, key
+      );
+      const attemptId = Number(ins.lastInsertRowid);
+      db.prepare('UPDATE live_battle_registrations SET attempt_id = ? WHERE id = ?')
+        .run(attemptId, registration.id);
+      db.exec('COMMIT');
+      return res.status(201).json({ attemptId, testId: battle.test_id, deadline: deadline.toISOString() });
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already closed */ }
+      throw err;
     }
-
-    db.prepare(
-      `INSERT INTO live_battle_registrations (battle_id, user_id, attempt_id, reminder_enabled)
-       VALUES (?, ?, ?, 1)
-       ON CONFLICT(battle_id, user_id) DO UPDATE SET attempt_id = excluded.attempt_id`
-    ).run(battleId, req.user!.id, attemptId);
-
-    return res.status(201).json({ attemptId, testId: battle.test_id });
   });
 
   router.get('/public/arena/battles/:id/rank-predictor', (req, res) => {
@@ -831,9 +867,18 @@ export function createPhase7Router() {
     const prizeXp = Math.max(50, Math.min(1000, Number(req.body?.prize_xp) || 150));
     const startsAt = String(req.body?.starts_at || '').trim();
     const endsAt = String(req.body?.ends_at || '').trim();
+    const startsAtMs = Date.parse(startsAt);
+    const endsAtMs = Date.parse(endsAt);
+    const maxParticipants = req.body?.max_participants === undefined ? 500 : Number(req.body.max_participants);
 
     if (!testId || titleEn.length < 3 || !startsAt || !endsAt) {
       return res.status(400).json({ error: 'Test, title, start time, and end time are required.' });
+    }
+    if (!Number.isFinite(startsAtMs) || !Number.isFinite(endsAtMs) || endsAtMs <= startsAtMs) {
+      return res.status(400).json({ error: 'Battle end time must be a valid date after its start time.' });
+    }
+    if (!Number.isSafeInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 100000) {
+      return res.status(400).json({ error: 'Participant limit must be a whole number between 2 and 100000.' });
     }
     const testRow = db.prepare('SELECT id, exam_id, test_series_id FROM tests WHERE id = ?').get(testId) as
       | { id: number; exam_id: number; test_series_id: number | null }
@@ -845,9 +890,9 @@ export function createPhase7Router() {
       .prepare(
         `INSERT INTO live_battles (
            test_id, test_series_id, exam_id, slug, title_en, title_hi,
-           description_en, description_hi, access_tier, difficulty, prize_xp,
+           description_en, description_hi, access_tier, difficulty, prize_xp, max_participants,
            starts_at, ends_at, is_featured, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`
       )
       .run(
         testRow.id,
@@ -861,6 +906,7 @@ export function createPhase7Router() {
         accessTier,
         difficulty,
         prizeXp,
+        maxParticipants,
         new Date(startsAt).toISOString(),
         new Date(endsAt).toISOString(),
         req.body?.is_featured ? 1 : 0,

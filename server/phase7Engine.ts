@@ -77,7 +77,7 @@ export function getBattlePhase(
       secondsUntilEnd: Number.isFinite(endMs) ? Math.max(0, Math.floor((endMs - nowMs) / 1000)) : 0,
     };
   }
-  if (Number.isFinite(endMs) && nowMs > endMs) {
+  if (Number.isFinite(endMs) && nowMs >= endMs) {
     return { phase: 'ended', secondsUntilStart: 0, secondsUntilEnd: 0 };
   }
   return {
