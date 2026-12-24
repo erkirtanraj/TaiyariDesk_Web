@@ -14,6 +14,7 @@ import {
   computeAssignmentStatus,
   computeCourseCompletion,
   extractYouTubeEmbedUrl,
+  evaluateLessonCompletion,
   generateCertificateNumber,
   generateCertificatePdf,
   isEnrollmentAccessible,
@@ -293,4 +294,86 @@ test('TestSeries, Exam, Subject JSON-LD builders and XML sitemap escaping', () =
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('https://taiyaridesk.in/courses?a=1&amp;b=2'));
   assert.ok(xml.includes('<priority>0.9</priority>'));
+});
+
+
+test('lesson completion enforces the configured server-side rule', () => {
+  const watchedRule = evaluateLessonCompletion({
+    completionRule: 'watch_80',
+    durationSeconds: 600,
+    watchedSeconds: 300,
+    maxPositionSeconds: 600,
+    markCompleted: true,
+    assignmentSubmitted: false,
+    testPassed: false,
+  });
+  assert.equal(watchedRule.completed, false);
+  assert.equal(watchedRule.completionPercent, 50);
+
+  const watchedEnough = evaluateLessonCompletion({
+    completionRule: 'watch_80',
+    durationSeconds: 600,
+    watchedSeconds: 480,
+    maxPositionSeconds: 600,
+    markCompleted: false,
+    assignmentSubmitted: false,
+    testPassed: false,
+  });
+  assert.equal(watchedEnough.completed, true);
+  assert.equal(watchedEnough.completionPercent, 80);
+
+  const assignmentRule = evaluateLessonCompletion({
+    completionRule: 'submit_assignment',
+    durationSeconds: 600,
+    watchedSeconds: 600,
+    maxPositionSeconds: 600,
+    markCompleted: true,
+    assignmentSubmitted: false,
+    testPassed: false,
+  });
+  assert.equal(assignmentRule.completed, false);
+
+  const assignmentSubmitted = evaluateLessonCompletion({
+    completionRule: 'submit_assignment',
+    durationSeconds: 600,
+    watchedSeconds: 0,
+    maxPositionSeconds: 0,
+    markCompleted: false,
+    assignmentSubmitted: true,
+    testPassed: false,
+  });
+  assert.equal(assignmentSubmitted.completed, true);
+
+  const testRule = evaluateLessonCompletion({
+    completionRule: 'pass_test',
+    durationSeconds: 600,
+    watchedSeconds: 600,
+    maxPositionSeconds: 600,
+    markCompleted: true,
+    assignmentSubmitted: false,
+    testPassed: false,
+  });
+  assert.equal(testRule.completed, false);
+
+  const passedTest = evaluateLessonCompletion({
+    completionRule: 'pass_test',
+    durationSeconds: 600,
+    watchedSeconds: 0,
+    maxPositionSeconds: 0,
+    markCompleted: false,
+    assignmentSubmitted: false,
+    testPassed: true,
+  });
+  assert.equal(passedTest.completed, true);
+
+  const viewRule = evaluateLessonCompletion({
+    completionRule: 'view_or_complete',
+    durationSeconds: 600,
+    watchedSeconds: 0,
+    maxPositionSeconds: 600,
+    markCompleted: false,
+    assignmentSubmitted: false,
+    testPassed: false,
+  });
+  assert.equal(viewRule.completed, true);
 });
