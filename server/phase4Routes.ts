@@ -914,10 +914,17 @@ function settlePaidOrderTransactionally(params: {
       if (item.product_type === 'course') {
         // Snapshot the instructor's revenue share exactly once at verified settlement.
         const courseOwner = db
-          .prepare('SELECT instructor_user_id FROM courses WHERE id = ?')
-          .get(item.product_id) as { instructor_user_id: number | null } | undefined;
+          .prepare(
+            `SELECT c.instructor_user_id, p.revenue_share_percent
+             FROM courses c LEFT JOIN instructor_payout_profiles p ON p.user_id = c.instructor_user_id
+             WHERE c.id = ?`
+          )
+          .get(item.product_id) as { instructor_user_id: number | null; revenue_share_percent: number | null } | undefined;
         if (courseOwner?.instructor_user_id) {
-          const shareBpsRaw = Number(getSetting('instructor_revenue_share_bps', '7000'));
+          const configuredShare = courseOwner.revenue_share_percent !== null && courseOwner.revenue_share_percent !== undefined
+            ? Number(courseOwner.revenue_share_percent) * 100
+            : Number(getSetting('instructor_revenue_share_bps', '7000'));
+          const shareBpsRaw = configuredShare;
           const shareBps = Number.isSafeInteger(shareBpsRaw) && shareBpsRaw >= 0 && shareBpsRaw <= 10000 ? shareBpsRaw : 7000;
           const grossPaiseRaw = Number(item.taxable_paise ?? item.final_paise ?? 0);
           const grossPaise = Number.isSafeInteger(grossPaiseRaw) && grossPaiseRaw >= 0 ? grossPaiseRaw : 0;
