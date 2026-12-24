@@ -80,9 +80,9 @@ export function createSqliteDatabase(connection: DatabaseSync): AsyncDatabase {
     },
     async transaction<T>(work: (transaction: DatabaseExecutor) => Promise<T>): Promise<T> {
       const release = await acquire();
-      assertOpen();
       let started = false;
       try {
+        assertOpen();
         connection.exec('BEGIN IMMEDIATE');
         started = true;
         const result = await work(executor);
