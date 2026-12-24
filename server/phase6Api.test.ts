@@ -106,6 +106,52 @@ test('Phase 6 API: community doubts, flashcards SM-2, custom CBT drill + topper 
   assert.equal(voteRes.status, 200);
   assert.equal(voteRes.data.voted, true);
 
+  const duplicateVote = await reqJson<{ voted: boolean; upvotes: number }>(
+    `/api/student/doubts/${createdDoubt.data.id}/vote`,
+    { method: 'POST', token: studentToken, body: { target_type: 'answer', target_id: adminReply.data.id } }
+  );
+  assert.equal(duplicateVote.status, 200);
+  assert.equal(duplicateVote.data.voted, false);
+  assert.equal(duplicateVote.data.upvotes, voteRes.data.upvotes - 1);
+
+  const selfVote = await reqJson<{ error: string }>(
+    `/api/student/doubts/${createdDoubt.data.id}/vote`,
+    { method: 'POST', token: studentToken }
+  );
+  assert.equal(selfVote.status, 403);
+
+  const otherDoubt = await reqJson<{ id: number }>('/api/student/doubts', {
+    method: 'POST',
+    token: studentToken,
+    body: { title: 'Another separate doubt title', body: 'This is another detailed doubt body.' },
+  });
+  assert.equal(otherDoubt.status, 201);
+  const otherAnswer = await reqJson<{ id: number }>(`/api/student/doubts/${otherDoubt.data.id}/answers`, {
+    method: 'POST', token: adminToken, body: { body: 'A separate answer for another doubt.' },
+  });
+  assert.equal(otherAnswer.status, 201);
+  const crossDoubtAccept = await reqJson(`/api/student/doubts/${createdDoubt.data.id}/accept/${otherAnswer.data.id}`, {
+    method: 'POST', token: studentToken,
+  });
+  assert.equal(crossDoubtAccept.status, 404);
+
+  const studentModerationBlocked = await reqJson(`/api/admin/doubts/${createdDoubt.data.id}/pin`, {
+    method: 'POST', token: studentToken,
+  });
+  assert.equal(studentModerationBlocked.status, 403);
+
+  const closedDoubt = await reqJson<{ id: number }>('/api/student/doubts', {
+    method: 'POST',
+    token: studentToken,
+    body: { title: 'Closed discussion test title', body: 'This discussion will be closed for testing.' },
+  });
+  assert.equal(closedDoubt.status, 201);
+  getDb().prepare("UPDATE community_doubts SET status = 'closed' WHERE id = ?").run(closedDoubt.data.id);
+  const closedAnswer = await reqJson(`/api/student/doubts/${closedDoubt.data.id}/answers`, {
+    method: 'POST', token: adminToken, body: { body: 'This answer should not be accepted.' },
+  });
+  assert.equal(closedAnswer.status, 409);
+
   const acceptRes = await reqJson<{ status: string }>(
     `/api/student/doubts/${createdDoubt.data.id}/accept/${adminReply.data.id}`,
     { method: 'POST', token: studentToken }
