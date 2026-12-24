@@ -119,6 +119,4388 @@ export const EXPECTED_MYSQL_TABLES = [
   "instructor_payouts",
   "instructor_payout_items"
 ] as const;
+export const EXPECTED_MYSQL_COLUMNS = [
+  {
+    "table": "rate_limit_buckets",
+    "column": "count"
+  },
+  {
+    "table": "rate_limit_buckets",
+    "column": "reset_at"
+  },
+  {
+    "table": "users",
+    "column": "id"
+  },
+  {
+    "table": "users",
+    "column": "name"
+  },
+  {
+    "table": "users",
+    "column": "phone"
+  },
+  {
+    "table": "users",
+    "column": "password_hash"
+  },
+  {
+    "table": "users",
+    "column": "preferred_locale"
+  },
+  {
+    "table": "users",
+    "column": "status"
+  },
+  {
+    "table": "users",
+    "column": "email_verified_at"
+  },
+  {
+    "table": "roles",
+    "column": "id"
+  },
+  {
+    "table": "roles",
+    "column": "name_en"
+  },
+  {
+    "table": "roles",
+    "column": "name_hi"
+  },
+  {
+    "table": "roles",
+    "column": "description"
+  },
+  {
+    "table": "roles",
+    "column": "is_system"
+  },
+  {
+    "table": "permissions",
+    "column": "id"
+  },
+  {
+    "table": "permissions",
+    "column": "module"
+  },
+  {
+    "table": "permissions",
+    "column": "label_en"
+  },
+  {
+    "table": "permissions",
+    "column": "label_hi"
+  },
+  {
+    "table": "role_permissions",
+    "column": "role_id"
+  },
+  {
+    "table": "role_permissions",
+    "column": "permission_id"
+  },
+  {
+    "table": "user_roles",
+    "column": "user_id"
+  },
+  {
+    "table": "user_roles",
+    "column": "role_id"
+  },
+  {
+    "table": "user_sessions",
+    "column": "id"
+  },
+  {
+    "table": "user_sessions",
+    "column": "user_id"
+  },
+  {
+    "table": "user_sessions",
+    "column": "ip_address"
+  },
+  {
+    "table": "user_sessions",
+    "column": "user_agent"
+  },
+  {
+    "table": "user_sessions",
+    "column": "expires_at"
+  },
+  {
+    "table": "student_profiles",
+    "column": "id"
+  },
+  {
+    "table": "student_profiles",
+    "column": "user_id"
+  },
+  {
+    "table": "student_profiles",
+    "column": "target_exam_id"
+  },
+  {
+    "table": "student_profiles",
+    "column": "city"
+  },
+  {
+    "table": "student_profiles",
+    "column": "state"
+  },
+  {
+    "table": "student_profiles",
+    "column": "qualification"
+  },
+  {
+    "table": "student_profiles",
+    "column": "bio"
+  },
+  {
+    "table": "instructors",
+    "column": "id"
+  },
+  {
+    "table": "instructors",
+    "column": "name_en"
+  },
+  {
+    "table": "instructors",
+    "column": "name_hi"
+  },
+  {
+    "table": "instructors",
+    "column": "specialization_en"
+  },
+  {
+    "table": "instructors",
+    "column": "specialization_hi"
+  },
+  {
+    "table": "instructors",
+    "column": "experience_years"
+  },
+  {
+    "table": "instructors",
+    "column": "qualification"
+  },
+  {
+    "table": "instructors",
+    "column": "bio_en"
+  },
+  {
+    "table": "instructors",
+    "column": "bio_hi"
+  },
+  {
+    "table": "instructors",
+    "column": "avatar_url"
+  },
+  {
+    "table": "instructors",
+    "column": "is_featured"
+  },
+  {
+    "table": "instructors",
+    "column": "sort_order"
+  },
+  {
+    "table": "email_verifications",
+    "column": "id"
+  },
+  {
+    "table": "email_verifications",
+    "column": "user_id"
+  },
+  {
+    "table": "email_verifications",
+    "column": "expires_at"
+  },
+  {
+    "table": "password_resets",
+    "column": "id"
+  },
+  {
+    "table": "password_resets",
+    "column": "user_id"
+  },
+  {
+    "table": "password_resets",
+    "column": "expires_at"
+  },
+  {
+    "table": "password_resets",
+    "column": "used_at"
+  },
+  {
+    "table": "login_attempts",
+    "column": "id"
+  },
+  {
+    "table": "login_attempts",
+    "column": "email"
+  },
+  {
+    "table": "login_attempts",
+    "column": "ip_address"
+  },
+  {
+    "table": "login_attempts",
+    "column": "succeeded"
+  },
+  {
+    "table": "exam_categories",
+    "column": "id"
+  },
+  {
+    "table": "exam_categories",
+    "column": "name_en"
+  },
+  {
+    "table": "exam_categories",
+    "column": "name_hi"
+  },
+  {
+    "table": "exam_categories",
+    "column": "description_en"
+  },
+  {
+    "table": "exam_categories",
+    "column": "description_hi"
+  },
+  {
+    "table": "exam_categories",
+    "column": "sort_order"
+  },
+  {
+    "table": "exam_categories",
+    "column": "is_active"
+  },
+  {
+    "table": "exams",
+    "column": "id"
+  },
+  {
+    "table": "exams",
+    "column": "category_id"
+  },
+  {
+    "table": "exams",
+    "column": "name_en"
+  },
+  {
+    "table": "exams",
+    "column": "name_hi"
+  },
+  {
+    "table": "exams",
+    "column": "short_code"
+  },
+  {
+    "table": "exams",
+    "column": "description_en"
+  },
+  {
+    "table": "exams",
+    "column": "description_hi"
+  },
+  {
+    "table": "exams",
+    "column": "conducting_body"
+  },
+  {
+    "table": "exams",
+    "column": "exam_level"
+  },
+  {
+    "table": "exams",
+    "column": "upcoming_date"
+  },
+  {
+    "table": "exams",
+    "column": "is_popular"
+  },
+  {
+    "table": "exams",
+    "column": "is_active"
+  },
+  {
+    "table": "exams",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "subjects",
+    "column": "id"
+  },
+  {
+    "table": "subjects",
+    "column": "exam_id"
+  },
+  {
+    "table": "subjects",
+    "column": "subject_code"
+  },
+  {
+    "table": "subjects",
+    "column": "name_en"
+  },
+  {
+    "table": "subjects",
+    "column": "name_hi"
+  },
+  {
+    "table": "subjects",
+    "column": "description_en"
+  },
+  {
+    "table": "subjects",
+    "column": "description_hi"
+  },
+  {
+    "table": "subjects",
+    "column": "icon_name"
+  },
+  {
+    "table": "subjects",
+    "column": "image_url"
+  },
+  {
+    "table": "subjects",
+    "column": "sort_order"
+  },
+  {
+    "table": "subjects",
+    "column": "is_active"
+  },
+  {
+    "table": "topics",
+    "column": "id"
+  },
+  {
+    "table": "topics",
+    "column": "subject_id"
+  },
+  {
+    "table": "topics",
+    "column": "name_en"
+  },
+  {
+    "table": "topics",
+    "column": "name_hi"
+  },
+  {
+    "table": "topics",
+    "column": "weightage_note"
+  },
+  {
+    "table": "topics",
+    "column": "difficulty"
+  },
+  {
+    "table": "topics",
+    "column": "sort_order"
+  },
+  {
+    "table": "topics",
+    "column": "is_active"
+  },
+  {
+    "table": "pages",
+    "column": "id"
+  },
+  {
+    "table": "pages",
+    "column": "page_type"
+  },
+  {
+    "table": "pages",
+    "column": "title_en"
+  },
+  {
+    "table": "pages",
+    "column": "title_hi"
+  },
+  {
+    "table": "pages",
+    "column": "excerpt_en"
+  },
+  {
+    "table": "pages",
+    "column": "excerpt_hi"
+  },
+  {
+    "table": "pages",
+    "column": "body_en"
+  },
+  {
+    "table": "pages",
+    "column": "body_hi"
+  },
+  {
+    "table": "pages",
+    "column": "meta_title_en"
+  },
+  {
+    "table": "pages",
+    "column": "meta_title_hi"
+  },
+  {
+    "table": "pages",
+    "column": "meta_description_en"
+  },
+  {
+    "table": "pages",
+    "column": "meta_description_hi"
+  },
+  {
+    "table": "pages",
+    "column": "is_published"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "id"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "title_en"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "title_hi"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "subtitle_en"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "subtitle_hi"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "cta_label_en"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "cta_label_hi"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "sort_order"
+  },
+  {
+    "table": "homepage_sections",
+    "column": "is_active"
+  },
+  {
+    "table": "settings",
+    "column": "setting_group"
+  },
+  {
+    "table": "settings",
+    "column": "setting_value"
+  },
+  {
+    "table": "faqs",
+    "column": "id"
+  },
+  {
+    "table": "faqs",
+    "column": "question_en"
+  },
+  {
+    "table": "faqs",
+    "column": "question_hi"
+  },
+  {
+    "table": "faqs",
+    "column": "answer_en"
+  },
+  {
+    "table": "faqs",
+    "column": "answer_hi"
+  },
+  {
+    "table": "faqs",
+    "column": "sort_order"
+  },
+  {
+    "table": "faqs",
+    "column": "is_active"
+  },
+  {
+    "table": "testimonials",
+    "column": "id"
+  },
+  {
+    "table": "testimonials",
+    "column": "student_name"
+  },
+  {
+    "table": "testimonials",
+    "column": "exam_cleared"
+  },
+  {
+    "table": "testimonials",
+    "column": "rank_or_result"
+  },
+  {
+    "table": "testimonials",
+    "column": "exam_score"
+  },
+  {
+    "table": "testimonials",
+    "column": "state_ranking"
+  },
+  {
+    "table": "testimonials",
+    "column": "location"
+  },
+  {
+    "table": "testimonials",
+    "column": "photo_url"
+  },
+  {
+    "table": "testimonials",
+    "column": "course_slug"
+  },
+  {
+    "table": "testimonials",
+    "column": "course_title_en"
+  },
+  {
+    "table": "testimonials",
+    "column": "course_title_hi"
+  },
+  {
+    "table": "testimonials",
+    "column": "course_image_url"
+  },
+  {
+    "table": "testimonials",
+    "column": "batch_year"
+  },
+  {
+    "table": "testimonials",
+    "column": "quote_en"
+  },
+  {
+    "table": "testimonials",
+    "column": "quote_hi"
+  },
+  {
+    "table": "testimonials",
+    "column": "sort_order"
+  },
+  {
+    "table": "testimonials",
+    "column": "is_active"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "id"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "item_type"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "exam_slug"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "title_en"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "title_hi"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "meta_en"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "meta_hi"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "access_type"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "phase_tag"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "sort_order"
+  },
+  {
+    "table": "catalog_previews",
+    "column": "is_active"
+  },
+  {
+    "table": "notifications",
+    "column": "id"
+  },
+  {
+    "table": "notifications",
+    "column": "user_id"
+  },
+  {
+    "table": "notifications",
+    "column": "title_en"
+  },
+  {
+    "table": "notifications",
+    "column": "title_hi"
+  },
+  {
+    "table": "notifications",
+    "column": "body_en"
+  },
+  {
+    "table": "notifications",
+    "column": "body_hi"
+  },
+  {
+    "table": "notifications",
+    "column": "is_read"
+  },
+  {
+    "table": "support_tickets",
+    "column": "id"
+  },
+  {
+    "table": "support_tickets",
+    "column": "user_id"
+  },
+  {
+    "table": "support_tickets",
+    "column": "subject"
+  },
+  {
+    "table": "support_tickets",
+    "column": "category"
+  },
+  {
+    "table": "support_tickets",
+    "column": "message"
+  },
+  {
+    "table": "support_tickets",
+    "column": "status"
+  },
+  {
+    "table": "contact_messages",
+    "column": "id"
+  },
+  {
+    "table": "contact_messages",
+    "column": "name"
+  },
+  {
+    "table": "contact_messages",
+    "column": "email"
+  },
+  {
+    "table": "contact_messages",
+    "column": "phone"
+  },
+  {
+    "table": "contact_messages",
+    "column": "exam_interest"
+  },
+  {
+    "table": "contact_messages",
+    "column": "message"
+  },
+  {
+    "table": "audit_logs",
+    "column": "id"
+  },
+  {
+    "table": "audit_logs",
+    "column": "actor_user_id"
+  },
+  {
+    "table": "audit_logs",
+    "column": "actor_email"
+  },
+  {
+    "table": "audit_logs",
+    "column": "action"
+  },
+  {
+    "table": "audit_logs",
+    "column": "entity_type"
+  },
+  {
+    "table": "audit_logs",
+    "column": "entity_id"
+  },
+  {
+    "table": "audit_logs",
+    "column": "details"
+  },
+  {
+    "table": "audit_logs",
+    "column": "ip_address"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "id"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "name"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "positive_default"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "negative_default"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "partial_marking"
+  },
+  {
+    "table": "scoring_rule_versions",
+    "column": "version_number"
+  },
+  {
+    "table": "questions",
+    "column": "id"
+  },
+  {
+    "table": "questions",
+    "column": "category_id"
+  },
+  {
+    "table": "questions",
+    "column": "exam_id"
+  },
+  {
+    "table": "questions",
+    "column": "subject_id"
+  },
+  {
+    "table": "questions",
+    "column": "topic_id"
+  },
+  {
+    "table": "questions",
+    "column": "chapter_name"
+  },
+  {
+    "table": "questions",
+    "column": "question_type"
+  },
+  {
+    "table": "questions",
+    "column": "question_en"
+  },
+  {
+    "table": "questions",
+    "column": "question_hi"
+  },
+  {
+    "table": "questions",
+    "column": "passage_en"
+  },
+  {
+    "table": "questions",
+    "column": "passage_hi"
+  },
+  {
+    "table": "questions",
+    "column": "question_image_url"
+  },
+  {
+    "table": "questions",
+    "column": "solution_image_url"
+  },
+  {
+    "table": "questions",
+    "column": "option_a_en"
+  },
+  {
+    "table": "questions",
+    "column": "option_a_hi"
+  },
+  {
+    "table": "questions",
+    "column": "option_b_en"
+  },
+  {
+    "table": "questions",
+    "column": "option_b_hi"
+  },
+  {
+    "table": "questions",
+    "column": "option_c_en"
+  },
+  {
+    "table": "questions",
+    "column": "option_c_hi"
+  },
+  {
+    "table": "questions",
+    "column": "option_d_en"
+  },
+  {
+    "table": "questions",
+    "column": "option_d_hi"
+  },
+  {
+    "table": "questions",
+    "column": "correct_answer"
+  },
+  {
+    "table": "questions",
+    "column": "explanation_en"
+  },
+  {
+    "table": "questions",
+    "column": "explanation_hi"
+  },
+  {
+    "table": "questions",
+    "column": "difficulty"
+  },
+  {
+    "table": "questions",
+    "column": "marks"
+  },
+  {
+    "table": "questions",
+    "column": "negative_marks"
+  },
+  {
+    "table": "questions",
+    "column": "language"
+  },
+  {
+    "table": "questions",
+    "column": "tags"
+  },
+  {
+    "table": "questions",
+    "column": "status"
+  },
+  {
+    "table": "questions",
+    "column": "version_number"
+  },
+  {
+    "table": "questions",
+    "column": "content_hash"
+  },
+  {
+    "table": "questions",
+    "column": "created_by"
+  },
+  {
+    "table": "questions",
+    "column": "approved_by"
+  },
+  {
+    "table": "question_versions",
+    "column": "id"
+  },
+  {
+    "table": "question_versions",
+    "column": "question_id"
+  },
+  {
+    "table": "question_versions",
+    "column": "version_number"
+  },
+  {
+    "table": "question_versions",
+    "column": "snapshot_json"
+  },
+  {
+    "table": "question_versions",
+    "column": "changed_by_email"
+  },
+  {
+    "table": "question_versions",
+    "column": "change_note"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "id"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "actor_user_id"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "actor_email"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "file_name"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "total_rows"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "imported_rows"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "failed_rows"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "duplicate_rows"
+  },
+  {
+    "table": "question_import_batches",
+    "column": "status"
+  },
+  {
+    "table": "question_import_errors",
+    "column": "id"
+  },
+  {
+    "table": "question_import_errors",
+    "column": "batch_id"
+  },
+  {
+    "table": "question_import_errors",
+    "column": "row_number"
+  },
+  {
+    "table": "question_import_errors",
+    "column": "field_name"
+  },
+  {
+    "table": "question_import_errors",
+    "column": "error_message"
+  },
+  {
+    "table": "test_series",
+    "column": "id"
+  },
+  {
+    "table": "test_series",
+    "column": "category_id"
+  },
+  {
+    "table": "test_series",
+    "column": "exam_id"
+  },
+  {
+    "table": "test_series",
+    "column": "subject_id"
+  },
+  {
+    "table": "test_series",
+    "column": "series_code"
+  },
+  {
+    "table": "test_series",
+    "column": "series_type"
+  },
+  {
+    "table": "test_series",
+    "column": "title_en"
+  },
+  {
+    "table": "test_series",
+    "column": "title_hi"
+  },
+  {
+    "table": "test_series",
+    "column": "description_en"
+  },
+  {
+    "table": "test_series",
+    "column": "description_hi"
+  },
+  {
+    "table": "test_series",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "test_series",
+    "column": "instructor_name"
+  },
+  {
+    "table": "test_series",
+    "column": "difficulty"
+  },
+  {
+    "table": "test_series",
+    "column": "passing_percentage"
+  },
+  {
+    "table": "test_series",
+    "column": "validity_days"
+  },
+  {
+    "table": "test_series",
+    "column": "language"
+  },
+  {
+    "table": "test_series",
+    "column": "is_paid"
+  },
+  {
+    "table": "test_series",
+    "column": "price_inr"
+  },
+  {
+    "table": "test_series",
+    "column": "discount_price_inr"
+  },
+  {
+    "table": "test_series",
+    "column": "start_date"
+  },
+  {
+    "table": "test_series",
+    "column": "end_date"
+  },
+  {
+    "table": "test_series",
+    "column": "status"
+  },
+  {
+    "table": "test_series",
+    "column": "sort_order"
+  },
+  {
+    "table": "test_series",
+    "column": "updated_at"
+  },
+  {
+    "table": "tests",
+    "column": "id"
+  },
+  {
+    "table": "tests",
+    "column": "test_series_id"
+  },
+  {
+    "table": "tests",
+    "column": "exam_id"
+  },
+  {
+    "table": "tests",
+    "column": "scoring_rule_version_id"
+  },
+  {
+    "table": "tests",
+    "column": "title_en"
+  },
+  {
+    "table": "tests",
+    "column": "title_hi"
+  },
+  {
+    "table": "tests",
+    "column": "test_type"
+  },
+  {
+    "table": "tests",
+    "column": "instructions_en"
+  },
+  {
+    "table": "tests",
+    "column": "instructions_hi"
+  },
+  {
+    "table": "tests",
+    "column": "duration_seconds"
+  },
+  {
+    "table": "tests",
+    "column": "total_marks"
+  },
+  {
+    "table": "tests",
+    "column": "passing_marks"
+  },
+  {
+    "table": "tests",
+    "column": "negative_marking"
+  },
+  {
+    "table": "tests",
+    "column": "randomize_questions"
+  },
+  {
+    "table": "tests",
+    "column": "randomize_options"
+  },
+  {
+    "table": "tests",
+    "column": "attempt_limit"
+  },
+  {
+    "table": "tests",
+    "column": "is_free"
+  },
+  {
+    "table": "tests",
+    "column": "is_published"
+  },
+  {
+    "table": "tests",
+    "column": "leaderboard_public"
+  },
+  {
+    "table": "tests",
+    "column": "leaderboard_finalized"
+  },
+  {
+    "table": "tests",
+    "column": "starts_at"
+  },
+  {
+    "table": "tests",
+    "column": "ends_at"
+  },
+  {
+    "table": "tests",
+    "column": "result_release_at"
+  },
+  {
+    "table": "tests",
+    "column": "answer_key_release_at"
+  },
+  {
+    "table": "tests",
+    "column": "show_explanations"
+  },
+  {
+    "table": "tests",
+    "column": "language_mode"
+  },
+  {
+    "table": "tests",
+    "column": "sort_order"
+  },
+  {
+    "table": "test_sections",
+    "column": "id"
+  },
+  {
+    "table": "test_sections",
+    "column": "test_id"
+  },
+  {
+    "table": "test_sections",
+    "column": "name_en"
+  },
+  {
+    "table": "test_sections",
+    "column": "name_hi"
+  },
+  {
+    "table": "test_sections",
+    "column": "section_duration_seconds"
+  },
+  {
+    "table": "test_sections",
+    "column": "sort_order"
+  },
+  {
+    "table": "test_questions",
+    "column": "id"
+  },
+  {
+    "table": "test_questions",
+    "column": "test_id"
+  },
+  {
+    "table": "test_questions",
+    "column": "section_id"
+  },
+  {
+    "table": "test_questions",
+    "column": "question_id"
+  },
+  {
+    "table": "test_questions",
+    "column": "sort_order"
+  },
+  {
+    "table": "test_attempts",
+    "column": "id"
+  },
+  {
+    "table": "test_attempts",
+    "column": "test_id"
+  },
+  {
+    "table": "test_attempts",
+    "column": "user_id"
+  },
+  {
+    "table": "test_attempts",
+    "column": "scoring_rule_version_id"
+  },
+  {
+    "table": "test_attempts",
+    "column": "attempt_number"
+  },
+  {
+    "table": "test_attempts",
+    "column": "started_at"
+  },
+  {
+    "table": "test_attempts",
+    "column": "server_deadline_at"
+  },
+  {
+    "table": "test_attempts",
+    "column": "submitted_at"
+  },
+  {
+    "table": "test_attempts",
+    "column": "time_taken_seconds"
+  },
+  {
+    "table": "test_attempts",
+    "column": "status"
+  },
+  {
+    "table": "test_attempts",
+    "column": "question_order_json"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "id"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "attempt_id"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "question_id"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "selected_answer"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "palette_status"
+  },
+  {
+    "table": "test_attempt_answers",
+    "column": "time_spent_seconds"
+  },
+  {
+    "table": "test_results",
+    "column": "id"
+  },
+  {
+    "table": "test_results",
+    "column": "attempt_id"
+  },
+  {
+    "table": "test_results",
+    "column": "test_id"
+  },
+  {
+    "table": "test_results",
+    "column": "user_id"
+  },
+  {
+    "table": "test_results",
+    "column": "scoring_rule_version_id"
+  },
+  {
+    "table": "test_results",
+    "column": "total_questions"
+  },
+  {
+    "table": "test_results",
+    "column": "attempted_questions"
+  },
+  {
+    "table": "test_results",
+    "column": "correct_answers"
+  },
+  {
+    "table": "test_results",
+    "column": "incorrect_answers"
+  },
+  {
+    "table": "test_results",
+    "column": "unattempted_questions"
+  },
+  {
+    "table": "test_results",
+    "column": "positive_marks"
+  },
+  {
+    "table": "test_results",
+    "column": "negative_marks"
+  },
+  {
+    "table": "test_results",
+    "column": "final_score"
+  },
+  {
+    "table": "test_results",
+    "column": "max_marks"
+  },
+  {
+    "table": "test_results",
+    "column": "accuracy"
+  },
+  {
+    "table": "test_results",
+    "column": "time_taken_seconds"
+  },
+  {
+    "table": "test_results",
+    "column": "passed"
+  },
+  {
+    "table": "test_results",
+    "column": "subject_breakdown_json"
+  },
+  {
+    "table": "test_results",
+    "column": "section_breakdown_json"
+  },
+  {
+    "table": "test_results",
+    "column": "strong_subjects_json"
+  },
+  {
+    "table": "test_results",
+    "column": "weak_subjects_json"
+  },
+  {
+    "table": "test_results",
+    "column": "question_results_json"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "id"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "test_id"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "attempt_id"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "user_id"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "final_score"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "accuracy"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "time_taken_seconds"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "rank_position"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "percentile"
+  },
+  {
+    "table": "leaderboard_entries",
+    "column": "is_final"
+  },
+  {
+    "table": "course_categories",
+    "column": "id"
+  },
+  {
+    "table": "course_categories",
+    "column": "exam_category_id"
+  },
+  {
+    "table": "course_categories",
+    "column": "name_en"
+  },
+  {
+    "table": "course_categories",
+    "column": "name_hi"
+  },
+  {
+    "table": "course_categories",
+    "column": "description_en"
+  },
+  {
+    "table": "course_categories",
+    "column": "description_hi"
+  },
+  {
+    "table": "course_categories",
+    "column": "sort_order"
+  },
+  {
+    "table": "course_categories",
+    "column": "is_active"
+  },
+  {
+    "table": "courses",
+    "column": "id"
+  },
+  {
+    "table": "courses",
+    "column": "category_id"
+  },
+  {
+    "table": "courses",
+    "column": "exam_id"
+  },
+  {
+    "table": "courses",
+    "column": "instructor_profile_id"
+  },
+  {
+    "table": "courses",
+    "column": "instructor_user_id"
+  },
+  {
+    "table": "courses",
+    "column": "course_code"
+  },
+  {
+    "table": "courses",
+    "column": "title_en"
+  },
+  {
+    "table": "courses",
+    "column": "title_hi"
+  },
+  {
+    "table": "courses",
+    "column": "short_description_en"
+  },
+  {
+    "table": "courses",
+    "column": "short_description_hi"
+  },
+  {
+    "table": "courses",
+    "column": "description_en"
+  },
+  {
+    "table": "courses",
+    "column": "description_hi"
+  },
+  {
+    "table": "courses",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "courses",
+    "column": "banner_url"
+  },
+  {
+    "table": "courses",
+    "column": "course_type"
+  },
+  {
+    "table": "courses",
+    "column": "course_format"
+  },
+  {
+    "table": "courses",
+    "column": "price_inr"
+  },
+  {
+    "table": "courses",
+    "column": "discount_price_inr"
+  },
+  {
+    "table": "courses",
+    "column": "duration_label"
+  },
+  {
+    "table": "courses",
+    "column": "validity_days"
+  },
+  {
+    "table": "courses",
+    "column": "enrollment_capacity"
+  },
+  {
+    "table": "courses",
+    "column": "scheduled_publish_at"
+  },
+  {
+    "table": "courses",
+    "column": "language"
+  },
+  {
+    "table": "courses",
+    "column": "level"
+  },
+  {
+    "table": "courses",
+    "column": "what_you_learn_json"
+  },
+  {
+    "table": "courses",
+    "column": "prerequisites_json"
+  },
+  {
+    "table": "courses",
+    "column": "features_json"
+  },
+  {
+    "table": "courses",
+    "column": "starts_at"
+  },
+  {
+    "table": "courses",
+    "column": "ends_at"
+  },
+  {
+    "table": "courses",
+    "column": "status"
+  },
+  {
+    "table": "courses",
+    "column": "is_featured"
+  },
+  {
+    "table": "courses",
+    "column": "certificate_enabled"
+  },
+  {
+    "table": "courses",
+    "column": "min_completion_percent"
+  },
+  {
+    "table": "courses",
+    "column": "seo_title"
+  },
+  {
+    "table": "courses",
+    "column": "seo_description"
+  },
+  {
+    "table": "courses",
+    "column": "seo_keywords"
+  },
+  {
+    "table": "course_translations",
+    "column": "id"
+  },
+  {
+    "table": "course_translations",
+    "column": "course_id"
+  },
+  {
+    "table": "course_translations",
+    "column": "title"
+  },
+  {
+    "table": "course_translations",
+    "column": "short_description"
+  },
+  {
+    "table": "course_translations",
+    "column": "description"
+  },
+  {
+    "table": "course_translations",
+    "column": "seo_title"
+  },
+  {
+    "table": "course_translations",
+    "column": "seo_description"
+  },
+  {
+    "table": "course_translations",
+    "column": "seo_keywords"
+  },
+  {
+    "table": "course_subject_links",
+    "column": "id"
+  },
+  {
+    "table": "course_subject_links",
+    "column": "course_id"
+  },
+  {
+    "table": "course_subject_links",
+    "column": "subject_id"
+  },
+  {
+    "table": "course_subject_links",
+    "column": "sort_order"
+  },
+  {
+    "table": "course_subjects",
+    "column": "id"
+  },
+  {
+    "table": "course_subjects",
+    "column": "course_id"
+  },
+  {
+    "table": "course_subjects",
+    "column": "canonical_subject_id"
+  },
+  {
+    "table": "course_subjects",
+    "column": "title_en"
+  },
+  {
+    "table": "course_subjects",
+    "column": "title_hi"
+  },
+  {
+    "table": "course_subjects",
+    "column": "description_en"
+  },
+  {
+    "table": "course_subjects",
+    "column": "description_hi"
+  },
+  {
+    "table": "course_subjects",
+    "column": "sort_order"
+  },
+  {
+    "table": "course_modules",
+    "column": "id"
+  },
+  {
+    "table": "course_modules",
+    "column": "subject_id"
+  },
+  {
+    "table": "course_modules",
+    "column": "module_number"
+  },
+  {
+    "table": "course_modules",
+    "column": "title_en"
+  },
+  {
+    "table": "course_modules",
+    "column": "title_hi"
+  },
+  {
+    "table": "course_modules",
+    "column": "description_en"
+  },
+  {
+    "table": "course_modules",
+    "column": "description_hi"
+  },
+  {
+    "table": "course_modules",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "course_modules",
+    "column": "estimated_minutes"
+  },
+  {
+    "table": "course_modules",
+    "column": "learning_objectives_json"
+  },
+  {
+    "table": "course_modules",
+    "column": "prerequisites_text"
+  },
+  {
+    "table": "course_modules",
+    "column": "is_free_preview"
+  },
+  {
+    "table": "course_modules",
+    "column": "status"
+  },
+  {
+    "table": "course_modules",
+    "column": "sort_order"
+  },
+  {
+    "table": "course_chapters",
+    "column": "id"
+  },
+  {
+    "table": "course_chapters",
+    "column": "module_id"
+  },
+  {
+    "table": "course_chapters",
+    "column": "chapter_number"
+  },
+  {
+    "table": "course_chapters",
+    "column": "title_en"
+  },
+  {
+    "table": "course_chapters",
+    "column": "title_hi"
+  },
+  {
+    "table": "course_chapters",
+    "column": "description_en"
+  },
+  {
+    "table": "course_chapters",
+    "column": "description_hi"
+  },
+  {
+    "table": "course_chapters",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "course_chapters",
+    "column": "estimated_minutes"
+  },
+  {
+    "table": "course_chapters",
+    "column": "learning_objectives_json"
+  },
+  {
+    "table": "course_chapters",
+    "column": "is_free_preview"
+  },
+  {
+    "table": "course_chapters",
+    "column": "status"
+  },
+  {
+    "table": "course_chapters",
+    "column": "sort_order"
+  },
+  {
+    "table": "lessons",
+    "column": "id"
+  },
+  {
+    "table": "lessons",
+    "column": "chapter_id"
+  },
+  {
+    "table": "lessons",
+    "column": "course_id"
+  },
+  {
+    "table": "lessons",
+    "column": "title_en"
+  },
+  {
+    "table": "lessons",
+    "column": "title_hi"
+  },
+  {
+    "table": "lessons",
+    "column": "lesson_type"
+  },
+  {
+    "table": "lessons",
+    "column": "summary_en"
+  },
+  {
+    "table": "lessons",
+    "column": "summary_hi"
+  },
+  {
+    "table": "lessons",
+    "column": "content_en"
+  },
+  {
+    "table": "lessons",
+    "column": "content_hi"
+  },
+  {
+    "table": "lessons",
+    "column": "notes_en"
+  },
+  {
+    "table": "lessons",
+    "column": "notes_hi"
+  },
+  {
+    "table": "lessons",
+    "column": "duration_seconds"
+  },
+  {
+    "table": "lessons",
+    "column": "is_preview"
+  },
+  {
+    "table": "lessons",
+    "column": "is_free"
+  },
+  {
+    "table": "lessons",
+    "column": "is_mandatory"
+  },
+  {
+    "table": "lessons",
+    "column": "allow_download"
+  },
+  {
+    "table": "lessons",
+    "column": "completion_rule"
+  },
+  {
+    "table": "lessons",
+    "column": "drip_release_at"
+  },
+  {
+    "table": "lessons",
+    "column": "practice_test_id"
+  },
+  {
+    "table": "lessons",
+    "column": "external_url"
+  },
+  {
+    "table": "lessons",
+    "column": "sort_order"
+  },
+  {
+    "table": "lessons",
+    "column": "status"
+  },
+  {
+    "table": "lesson_translations",
+    "column": "id"
+  },
+  {
+    "table": "lesson_translations",
+    "column": "lesson_id"
+  },
+  {
+    "table": "lesson_translations",
+    "column": "title"
+  },
+  {
+    "table": "lesson_translations",
+    "column": "summary"
+  },
+  {
+    "table": "lesson_translations",
+    "column": "content"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "id"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "lesson_id"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "provider"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "video_url"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "embed_url"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "duration_seconds"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "security_note"
+  },
+  {
+    "table": "lesson_videos",
+    "column": "allow_preview"
+  },
+  {
+    "table": "material_categories",
+    "column": "id"
+  },
+  {
+    "table": "material_categories",
+    "column": "name_en"
+  },
+  {
+    "table": "material_categories",
+    "column": "name_hi"
+  },
+  {
+    "table": "material_categories",
+    "column": "sort_order"
+  },
+  {
+    "table": "study_materials",
+    "column": "id"
+  },
+  {
+    "table": "study_materials",
+    "column": "course_id"
+  },
+  {
+    "table": "study_materials",
+    "column": "exam_id"
+  },
+  {
+    "table": "study_materials",
+    "column": "category_id"
+  },
+  {
+    "table": "study_materials",
+    "column": "subject_name"
+  },
+  {
+    "table": "study_materials",
+    "column": "chapter_name"
+  },
+  {
+    "table": "study_materials",
+    "column": "title_en"
+  },
+  {
+    "table": "study_materials",
+    "column": "title_hi"
+  },
+  {
+    "table": "study_materials",
+    "column": "description_en"
+  },
+  {
+    "table": "study_materials",
+    "column": "description_hi"
+  },
+  {
+    "table": "study_materials",
+    "column": "access_type"
+  },
+  {
+    "table": "study_materials",
+    "column": "file_name"
+  },
+  {
+    "table": "study_materials",
+    "column": "stored_key"
+  },
+  {
+    "table": "study_materials",
+    "column": "mime_type"
+  },
+  {
+    "table": "study_materials",
+    "column": "file_size_bytes"
+  },
+  {
+    "table": "study_materials",
+    "column": "download_count"
+  },
+  {
+    "table": "study_materials",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "study_materials",
+    "column": "is_active"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "id"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "lesson_id"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "title_en"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "title_hi"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "material_id"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "external_url"
+  },
+  {
+    "table": "lesson_attachments",
+    "column": "sort_order"
+  },
+  {
+    "table": "material_download_logs",
+    "column": "id"
+  },
+  {
+    "table": "material_download_logs",
+    "column": "material_id"
+  },
+  {
+    "table": "material_download_logs",
+    "column": "user_id"
+  },
+  {
+    "table": "material_download_logs",
+    "column": "ip_address"
+  },
+  {
+    "table": "material_download_logs",
+    "column": "user_agent"
+  },
+  {
+    "table": "instructor_course_assignments",
+    "column": "id"
+  },
+  {
+    "table": "instructor_course_assignments",
+    "column": "course_id"
+  },
+  {
+    "table": "instructor_course_assignments",
+    "column": "user_id"
+  },
+  {
+    "table": "instructor_course_assignments",
+    "column": "role_label"
+  },
+  {
+    "table": "instructor_course_assignments",
+    "column": "assigned_by"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "id"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "user_id"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "course_id"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "enrollment_type"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "status"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "payment_reference"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "amount_paid_inr"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "expires_at"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "completed_at"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "cancelled_at"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "refund_status"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "notes"
+  },
+  {
+    "table": "course_enrollments",
+    "column": "granted_by"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "id"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "user_id"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "course_id"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "lesson_id"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "status"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "watch_position_seconds"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "watched_seconds"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "max_position_seconds"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "completion_percent"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "started_at"
+  },
+  {
+    "table": "lesson_progress",
+    "column": "completed_at"
+  },
+  {
+    "table": "course_progress",
+    "column": "id"
+  },
+  {
+    "table": "course_progress",
+    "column": "user_id"
+  },
+  {
+    "table": "course_progress",
+    "column": "course_id"
+  },
+  {
+    "table": "course_progress",
+    "column": "total_lessons"
+  },
+  {
+    "table": "course_progress",
+    "column": "completed_lessons"
+  },
+  {
+    "table": "course_progress",
+    "column": "required_lessons"
+  },
+  {
+    "table": "course_progress",
+    "column": "completed_required_lessons"
+  },
+  {
+    "table": "course_progress",
+    "column": "completion_percent"
+  },
+  {
+    "table": "course_progress",
+    "column": "total_study_seconds"
+  },
+  {
+    "table": "course_progress",
+    "column": "last_lesson_id"
+  },
+  {
+    "table": "course_progress",
+    "column": "completed_at"
+  },
+  {
+    "table": "assignments",
+    "column": "id"
+  },
+  {
+    "table": "assignments",
+    "column": "course_id"
+  },
+  {
+    "table": "assignments",
+    "column": "lesson_id"
+  },
+  {
+    "table": "assignments",
+    "column": "title_en"
+  },
+  {
+    "table": "assignments",
+    "column": "title_hi"
+  },
+  {
+    "table": "assignments",
+    "column": "instructions_en"
+  },
+  {
+    "table": "assignments",
+    "column": "instructions_hi"
+  },
+  {
+    "table": "assignments",
+    "column": "max_marks"
+  },
+  {
+    "table": "assignments",
+    "column": "passing_marks"
+  },
+  {
+    "table": "assignments",
+    "column": "due_at"
+  },
+  {
+    "table": "assignments",
+    "column": "allow_late"
+  },
+  {
+    "table": "assignments",
+    "column": "created_by"
+  },
+  {
+    "table": "assignments",
+    "column": "status"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "id"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "assignment_id"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "file_name"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "stored_key"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "mime_type"
+  },
+  {
+    "table": "assignment_attachments",
+    "column": "file_size_bytes"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "id"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "assignment_id"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "user_id"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "submission_text"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "file_name"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "stored_key"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "mime_type"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "file_size_bytes"
+  },
+  {
+    "table": "assignment_submissions",
+    "column": "status"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "id"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "submission_id"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "instructor_user_id"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "marks_awarded"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "grade_label"
+  },
+  {
+    "table": "assignment_feedback",
+    "column": "feedback_text"
+  },
+  {
+    "table": "live_classes",
+    "column": "id"
+  },
+  {
+    "table": "live_classes",
+    "column": "course_id"
+  },
+  {
+    "table": "live_classes",
+    "column": "instructor_user_id"
+  },
+  {
+    "table": "live_classes",
+    "column": "instructor_name"
+  },
+  {
+    "table": "live_classes",
+    "column": "title_en"
+  },
+  {
+    "table": "live_classes",
+    "column": "title_hi"
+  },
+  {
+    "table": "live_classes",
+    "column": "description_en"
+  },
+  {
+    "table": "live_classes",
+    "column": "description_hi"
+  },
+  {
+    "table": "live_classes",
+    "column": "scheduled_date"
+  },
+  {
+    "table": "live_classes",
+    "column": "start_time"
+  },
+  {
+    "table": "live_classes",
+    "column": "end_time"
+  },
+  {
+    "table": "live_classes",
+    "column": "meeting_url"
+  },
+  {
+    "table": "live_classes",
+    "column": "recording_url"
+  },
+  {
+    "table": "live_classes",
+    "column": "language"
+  },
+  {
+    "table": "live_classes",
+    "column": "status"
+  },
+  {
+    "table": "live_classes",
+    "column": "reminder_sent"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "id"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "name"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "header_text"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "subtitle_text"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "signature_name"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "signature_title"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "accent_color"
+  },
+  {
+    "table": "certificate_templates",
+    "column": "is_default"
+  },
+  {
+    "table": "certificates",
+    "column": "id"
+  },
+  {
+    "table": "certificates",
+    "column": "user_id"
+  },
+  {
+    "table": "certificates",
+    "column": "course_id"
+  },
+  {
+    "table": "certificates",
+    "column": "template_id"
+  },
+  {
+    "table": "certificates",
+    "column": "student_name_snapshot"
+  },
+  {
+    "table": "certificates",
+    "column": "course_title_snapshot"
+  },
+  {
+    "table": "certificates",
+    "column": "completion_percent"
+  },
+  {
+    "table": "certificates",
+    "column": "revoked_at"
+  },
+  {
+    "table": "certificates",
+    "column": "revoke_reason"
+  },
+  {
+    "table": "course_reviews",
+    "column": "id"
+  },
+  {
+    "table": "course_reviews",
+    "column": "course_id"
+  },
+  {
+    "table": "course_reviews",
+    "column": "user_id"
+  },
+  {
+    "table": "course_reviews",
+    "column": "rating"
+  },
+  {
+    "table": "course_reviews",
+    "column": "title"
+  },
+  {
+    "table": "course_reviews",
+    "column": "comment"
+  },
+  {
+    "table": "course_reviews",
+    "column": "is_approved"
+  },
+  {
+    "table": "course_announcements",
+    "column": "id"
+  },
+  {
+    "table": "course_announcements",
+    "column": "course_id"
+  },
+  {
+    "table": "course_announcements",
+    "column": "author_user_id"
+  },
+  {
+    "table": "course_announcements",
+    "column": "title_en"
+  },
+  {
+    "table": "course_announcements",
+    "column": "title_hi"
+  },
+  {
+    "table": "course_announcements",
+    "column": "body_en"
+  },
+  {
+    "table": "course_announcements",
+    "column": "body_hi"
+  },
+  {
+    "table": "course_announcements",
+    "column": "is_pinned"
+  },
+  {
+    "table": "student_bookmarks",
+    "column": "id"
+  },
+  {
+    "table": "student_bookmarks",
+    "column": "user_id"
+  },
+  {
+    "table": "student_bookmarks",
+    "column": "item_id"
+  },
+  {
+    "table": "course_questions",
+    "column": "id"
+  },
+  {
+    "table": "course_questions",
+    "column": "course_id"
+  },
+  {
+    "table": "course_questions",
+    "column": "lesson_id"
+  },
+  {
+    "table": "course_questions",
+    "column": "user_id"
+  },
+  {
+    "table": "course_questions",
+    "column": "question_text"
+  },
+  {
+    "table": "course_questions",
+    "column": "answer_text"
+  },
+  {
+    "table": "course_questions",
+    "column": "answered_by"
+  },
+  {
+    "table": "course_questions",
+    "column": "answered_at"
+  },
+  {
+    "table": "course_questions",
+    "column": "status"
+  },
+  {
+    "table": "carts",
+    "column": "id"
+  },
+  {
+    "table": "carts",
+    "column": "user_id"
+  },
+  {
+    "table": "carts",
+    "column": "coupon_code"
+  },
+  {
+    "table": "cart_items",
+    "column": "id"
+  },
+  {
+    "table": "cart_items",
+    "column": "cart_id"
+  },
+  {
+    "table": "cart_items",
+    "column": "product_id"
+  },
+  {
+    "table": "cart_items",
+    "column": "quantity"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "id"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "material_id"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "price_paise"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "discount_price_paise"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "tax_rate_bps"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "max_downloads"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "validity_days"
+  },
+  {
+    "table": "paid_material_catalog",
+    "column": "is_active"
+  },
+  {
+    "table": "material_bundles",
+    "column": "id"
+  },
+  {
+    "table": "material_bundles",
+    "column": "title_en"
+  },
+  {
+    "table": "material_bundles",
+    "column": "title_hi"
+  },
+  {
+    "table": "material_bundles",
+    "column": "description_en"
+  },
+  {
+    "table": "material_bundles",
+    "column": "description_hi"
+  },
+  {
+    "table": "material_bundles",
+    "column": "price_paise"
+  },
+  {
+    "table": "material_bundles",
+    "column": "discount_price_paise"
+  },
+  {
+    "table": "material_bundles",
+    "column": "tax_rate_bps"
+  },
+  {
+    "table": "material_bundles",
+    "column": "max_downloads_per_pdf"
+  },
+  {
+    "table": "material_bundles",
+    "column": "validity_days"
+  },
+  {
+    "table": "material_bundles",
+    "column": "is_active"
+  },
+  {
+    "table": "material_bundle_items",
+    "column": "id"
+  },
+  {
+    "table": "material_bundle_items",
+    "column": "bundle_id"
+  },
+  {
+    "table": "material_bundle_items",
+    "column": "material_id"
+  },
+  {
+    "table": "course_bundles",
+    "column": "id"
+  },
+  {
+    "table": "course_bundles",
+    "column": "title_en"
+  },
+  {
+    "table": "course_bundles",
+    "column": "title_hi"
+  },
+  {
+    "table": "course_bundles",
+    "column": "description_en"
+  },
+  {
+    "table": "course_bundles",
+    "column": "description_hi"
+  },
+  {
+    "table": "course_bundles",
+    "column": "thumbnail_url"
+  },
+  {
+    "table": "course_bundles",
+    "column": "price_paise"
+  },
+  {
+    "table": "course_bundles",
+    "column": "discount_price_paise"
+  },
+  {
+    "table": "course_bundles",
+    "column": "tax_rate_bps"
+  },
+  {
+    "table": "course_bundles",
+    "column": "validity_days"
+  },
+  {
+    "table": "course_bundles",
+    "column": "is_active"
+  },
+  {
+    "table": "course_bundles",
+    "column": "is_featured"
+  },
+  {
+    "table": "course_bundle_courses",
+    "column": "id"
+  },
+  {
+    "table": "course_bundle_courses",
+    "column": "bundle_id"
+  },
+  {
+    "table": "course_bundle_courses",
+    "column": "course_id"
+  },
+  {
+    "table": "course_bundle_test_series",
+    "column": "id"
+  },
+  {
+    "table": "course_bundle_test_series",
+    "column": "bundle_id"
+  },
+  {
+    "table": "course_bundle_test_series",
+    "column": "test_series_id"
+  },
+  {
+    "table": "orders",
+    "column": "id"
+  },
+  {
+    "table": "orders",
+    "column": "user_id"
+  },
+  {
+    "table": "orders",
+    "column": "status"
+  },
+  {
+    "table": "orders",
+    "column": "currency"
+  },
+  {
+    "table": "orders",
+    "column": "original_paise"
+  },
+  {
+    "table": "orders",
+    "column": "discount_paise"
+  },
+  {
+    "table": "orders",
+    "column": "taxable_paise"
+  },
+  {
+    "table": "orders",
+    "column": "cgst_paise"
+  },
+  {
+    "table": "orders",
+    "column": "sgst_paise"
+  },
+  {
+    "table": "orders",
+    "column": "igst_paise"
+  },
+  {
+    "table": "orders",
+    "column": "tax_paise"
+  },
+  {
+    "table": "orders",
+    "column": "wallet_applied_paise"
+  },
+  {
+    "table": "orders",
+    "column": "final_paise"
+  },
+  {
+    "table": "orders",
+    "column": "refunded_paise"
+  },
+  {
+    "table": "orders",
+    "column": "coupon_id"
+  },
+  {
+    "table": "orders",
+    "column": "coupon_code"
+  },
+  {
+    "table": "orders",
+    "column": "payment_method"
+  },
+  {
+    "table": "orders",
+    "column": "gateway_order_id"
+  },
+  {
+    "table": "orders",
+    "column": "gateway_payment_id"
+  },
+  {
+    "table": "orders",
+    "column": "billing_name"
+  },
+  {
+    "table": "orders",
+    "column": "billing_address"
+  },
+  {
+    "table": "orders",
+    "column": "billing_state"
+  },
+  {
+    "table": "orders",
+    "column": "billing_pin"
+  },
+  {
+    "table": "orders",
+    "column": "billing_gstin"
+  },
+  {
+    "table": "orders",
+    "column": "idempotency_key"
+  },
+  {
+    "table": "orders",
+    "column": "paid_at"
+  },
+  {
+    "table": "order_items",
+    "column": "id"
+  },
+  {
+    "table": "order_items",
+    "column": "order_id"
+  },
+  {
+    "table": "order_items",
+    "column": "product_type"
+  },
+  {
+    "table": "order_items",
+    "column": "product_id"
+  },
+  {
+    "table": "order_items",
+    "column": "title_en"
+  },
+  {
+    "table": "order_items",
+    "column": "title_hi"
+  },
+  {
+    "table": "order_items",
+    "column": "quantity"
+  },
+  {
+    "table": "order_items",
+    "column": "unit_price_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "original_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "discount_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "taxable_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "tax_rate_bps"
+  },
+  {
+    "table": "order_items",
+    "column": "cgst_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "sgst_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "igst_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "tax_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "final_paise"
+  },
+  {
+    "table": "order_items",
+    "column": "validity_days"
+  },
+  {
+    "table": "payments",
+    "column": "id"
+  },
+  {
+    "table": "payments",
+    "column": "order_id"
+  },
+  {
+    "table": "payments",
+    "column": "user_id"
+  },
+  {
+    "table": "payments",
+    "column": "gateway"
+  },
+  {
+    "table": "payments",
+    "column": "gateway_mode"
+  },
+  {
+    "table": "payments",
+    "column": "gateway_order_id"
+  },
+  {
+    "table": "payments",
+    "column": "gateway_signature"
+  },
+  {
+    "table": "payments",
+    "column": "amount_paise"
+  },
+  {
+    "table": "payments",
+    "column": "currency"
+  },
+  {
+    "table": "payments",
+    "column": "status"
+  },
+  {
+    "table": "payments",
+    "column": "method"
+  },
+  {
+    "table": "payments",
+    "column": "failure_code"
+  },
+  {
+    "table": "payments",
+    "column": "failure_reason"
+  },
+  {
+    "table": "payments",
+    "column": "signature_verified"
+  },
+  {
+    "table": "payments",
+    "column": "verified_via"
+  },
+  {
+    "table": "payments",
+    "column": "captured_at"
+  },
+  {
+    "table": "payment_events",
+    "column": "id"
+  },
+  {
+    "table": "payment_events",
+    "column": "payment_id"
+  },
+  {
+    "table": "payment_events",
+    "column": "order_id"
+  },
+  {
+    "table": "payment_events",
+    "column": "event_type"
+  },
+  {
+    "table": "payment_events",
+    "column": "from_status"
+  },
+  {
+    "table": "payment_events",
+    "column": "to_status"
+  },
+  {
+    "table": "payment_events",
+    "column": "details_json"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "id"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "gateway"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "event_type"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "signature_valid"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "payload_hash"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "processed"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "processing_result"
+  },
+  {
+    "table": "payment_webhook_events",
+    "column": "processed_at"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "id"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "name_en"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "name_hi"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "description_en"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "description_hi"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "billing_cycle"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "duration_days"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "price_paise"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "discount_price_paise"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "tax_rate_bps"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "includes_all_courses"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "includes_all_test_series"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "includes_all_pdfs"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "included_course_ids_json"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "included_test_series_ids_json"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "attempt_limit_bonus"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "renewal_mode"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "is_featured"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "is_active"
+  },
+  {
+    "table": "subscription_plans",
+    "column": "sort_order"
+  },
+  {
+    "table": "subscriptions",
+    "column": "id"
+  },
+  {
+    "table": "subscriptions",
+    "column": "user_id"
+  },
+  {
+    "table": "subscriptions",
+    "column": "plan_id"
+  },
+  {
+    "table": "subscriptions",
+    "column": "order_id"
+  },
+  {
+    "table": "subscriptions",
+    "column": "status"
+  },
+  {
+    "table": "subscriptions",
+    "column": "expires_at"
+  },
+  {
+    "table": "subscriptions",
+    "column": "cancel_renewal_requested"
+  },
+  {
+    "table": "subscriptions",
+    "column": "cancelled_at"
+  },
+  {
+    "table": "subscriptions",
+    "column": "expiry_reminder_sent_at"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "id"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "subscription_id"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "user_id"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "entitlement_scope"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "target_id"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "status"
+  },
+  {
+    "table": "subscription_entitlements",
+    "column": "expires_at"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "id"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "user_id"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "order_id"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "product_id"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "status"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "expires_at"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "max_downloads"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "downloads_used"
+  },
+  {
+    "table": "user_product_entitlements",
+    "column": "attempt_limit_override"
+  },
+  {
+    "table": "coupons",
+    "column": "id"
+  },
+  {
+    "table": "coupons",
+    "column": "title_en"
+  },
+  {
+    "table": "coupons",
+    "column": "title_hi"
+  },
+  {
+    "table": "coupons",
+    "column": "discount_type"
+  },
+  {
+    "table": "coupons",
+    "column": "discount_value"
+  },
+  {
+    "table": "coupons",
+    "column": "min_order_paise"
+  },
+  {
+    "table": "coupons",
+    "column": "max_discount_paise"
+  },
+  {
+    "table": "coupons",
+    "column": "first_purchase_only"
+  },
+  {
+    "table": "coupons",
+    "column": "applicable_product_type"
+  },
+  {
+    "table": "coupons",
+    "column": "applicable_product_id"
+  },
+  {
+    "table": "coupons",
+    "column": "starts_at"
+  },
+  {
+    "table": "coupons",
+    "column": "expires_at"
+  },
+  {
+    "table": "coupons",
+    "column": "total_usage_limit"
+  },
+  {
+    "table": "coupons",
+    "column": "per_user_limit"
+  },
+  {
+    "table": "coupons",
+    "column": "is_active"
+  },
+  {
+    "table": "coupons",
+    "column": "created_by"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "id"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "coupon_id"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "user_id"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "order_id"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "discount_paise"
+  },
+  {
+    "table": "coupon_redemptions",
+    "column": "status"
+  },
+  {
+    "table": "referrals",
+    "column": "id"
+  },
+  {
+    "table": "referrals",
+    "column": "referrer_user_id"
+  },
+  {
+    "table": "referrals",
+    "column": "referred_user_id"
+  },
+  {
+    "table": "referrals",
+    "column": "referral_code"
+  },
+  {
+    "table": "referrals",
+    "column": "status"
+  },
+  {
+    "table": "referrals",
+    "column": "qualifying_order_id"
+  },
+  {
+    "table": "referrals",
+    "column": "qualified_at"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "id"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "referral_id"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "referrer_user_id"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "reward_type"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "reward_paise"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "reward_coupon_code"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "status"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "admin_note"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "reviewed_by"
+  },
+  {
+    "table": "referral_rewards",
+    "column": "reviewed_at"
+  },
+  {
+    "table": "wallets",
+    "column": "id"
+  },
+  {
+    "table": "wallets",
+    "column": "user_id"
+  },
+  {
+    "table": "wallets",
+    "column": "balance_paise"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "id"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "wallet_id"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "user_id"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "txn_type"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "source_type"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "amount_paise"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "balance_after_paise"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "reference_id"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "description"
+  },
+  {
+    "table": "wallet_transactions",
+    "column": "actor_user_id"
+  },
+  {
+    "table": "invoices",
+    "column": "id"
+  },
+  {
+    "table": "invoices",
+    "column": "order_id"
+  },
+  {
+    "table": "invoices",
+    "column": "user_id"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_name"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_email"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_address"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_state"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_pin"
+  },
+  {
+    "table": "invoices",
+    "column": "billing_gstin"
+  },
+  {
+    "table": "invoices",
+    "column": "seller_name"
+  },
+  {
+    "table": "invoices",
+    "column": "seller_address"
+  },
+  {
+    "table": "invoices",
+    "column": "seller_gstin"
+  },
+  {
+    "table": "invoices",
+    "column": "original_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "discount_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "taxable_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "cgst_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "sgst_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "igst_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "tax_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "wallet_applied_paise"
+  },
+  {
+    "table": "invoices",
+    "column": "final_paise"
+  },
+  {
+    "table": "refund_requests",
+    "column": "id"
+  },
+  {
+    "table": "refund_requests",
+    "column": "order_id"
+  },
+  {
+    "table": "refund_requests",
+    "column": "user_id"
+  },
+  {
+    "table": "refund_requests",
+    "column": "requested_paise"
+  },
+  {
+    "table": "refund_requests",
+    "column": "reason"
+  },
+  {
+    "table": "refund_requests",
+    "column": "status"
+  },
+  {
+    "table": "refund_requests",
+    "column": "admin_note"
+  },
+  {
+    "table": "refund_requests",
+    "column": "reviewed_by"
+  },
+  {
+    "table": "refund_requests",
+    "column": "reviewed_at"
+  },
+  {
+    "table": "refunds",
+    "column": "id"
+  },
+  {
+    "table": "refunds",
+    "column": "refund_request_id"
+  },
+  {
+    "table": "refunds",
+    "column": "order_id"
+  },
+  {
+    "table": "refunds",
+    "column": "payment_id"
+  },
+  {
+    "table": "refunds",
+    "column": "user_id"
+  },
+  {
+    "table": "refunds",
+    "column": "amount_paise"
+  },
+  {
+    "table": "refunds",
+    "column": "refund_type"
+  },
+  {
+    "table": "refunds",
+    "column": "status"
+  },
+  {
+    "table": "refunds",
+    "column": "destination"
+  },
+  {
+    "table": "refunds",
+    "column": "entitlements_revoked"
+  },
+  {
+    "table": "refunds",
+    "column": "processed_by"
+  },
+  {
+    "table": "refunds",
+    "column": "processed_at"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "id"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "order_id"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "payment_id"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "gateway_order_id"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "gateway_payment_id"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "expected_paise"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "gateway_paise"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "local_status"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "gateway_status"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "discrepancy_flag"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "notes"
+  },
+  {
+    "table": "gateway_reconciliation_logs",
+    "column": "checked_by"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "instructor_user_id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "course_id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "order_id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "order_item_id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "student_user_id"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "gross_paise"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "refund_adjustment_paise"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "platform_fee_paise"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "net_earning_paise"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "revenue_share_bps"
+  },
+  {
+    "table": "instructor_earnings",
+    "column": "status"
+  },
+  {
+    "table": "current_affairs",
+    "column": "id"
+  },
+  {
+    "table": "current_affairs",
+    "column": "publish_date"
+  },
+  {
+    "table": "current_affairs",
+    "column": "category"
+  },
+  {
+    "table": "current_affairs",
+    "column": "title_en"
+  },
+  {
+    "table": "current_affairs",
+    "column": "title_hi"
+  },
+  {
+    "table": "current_affairs",
+    "column": "summary_en"
+  },
+  {
+    "table": "current_affairs",
+    "column": "summary_hi"
+  },
+  {
+    "table": "current_affairs",
+    "column": "body_en"
+  },
+  {
+    "table": "current_affairs",
+    "column": "body_hi"
+  },
+  {
+    "table": "current_affairs",
+    "column": "source_label"
+  },
+  {
+    "table": "current_affairs",
+    "column": "image_url"
+  },
+  {
+    "table": "current_affairs",
+    "column": "importance"
+  },
+  {
+    "table": "current_affairs",
+    "column": "exam_tags"
+  },
+  {
+    "table": "current_affairs",
+    "column": "status"
+  },
+  {
+    "table": "current_affairs",
+    "column": "linked_test_id"
+  },
+  {
+    "table": "current_affairs",
+    "column": "quiz_questions_json"
+  },
+  {
+    "table": "current_affairs",
+    "column": "created_by"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "id"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "article_id"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "user_id"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "score"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "total"
+  },
+  {
+    "table": "current_affairs_quiz_attempts",
+    "column": "answers_json"
+  },
+  {
+    "table": "student_study_goals",
+    "column": "user_id"
+  },
+  {
+    "table": "student_study_goals",
+    "column": "daily_minutes_goal"
+  },
+  {
+    "table": "student_study_goals",
+    "column": "daily_questions_goal"
+  },
+  {
+    "table": "student_study_goals",
+    "column": "target_exam_id"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "id"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "user_id"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "minutes_studied"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "questions_practiced"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "quizzes_completed"
+  },
+  {
+    "table": "student_study_activity",
+    "column": "lessons_completed"
+  },
+  {
+    "table": "student_question_bookmarks",
+    "column": "id"
+  },
+  {
+    "table": "student_question_bookmarks",
+    "column": "user_id"
+  },
+  {
+    "table": "student_question_bookmarks",
+    "column": "question_id"
+  },
+  {
+    "table": "student_question_bookmarks",
+    "column": "personal_note"
+  },
+  {
+    "table": "student_question_bookmarks",
+    "column": "source"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "id"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "user_id"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "question_id"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "resolved"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "review_count"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "note"
+  },
+  {
+    "table": "student_error_notebook_state",
+    "column": "last_reviewed_at"
+  },
+  {
+    "table": "live_class_reminders",
+    "column": "id"
+  },
+  {
+    "table": "live_class_reminders",
+    "column": "user_id"
+  },
+  {
+    "table": "live_class_reminders",
+    "column": "live_class_id"
+  },
+  {
+    "table": "live_class_reminders",
+    "column": "remind_minutes_before"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "id"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "storage_key"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "original_name"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "mime_type"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "size_bytes"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "kind"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "visibility"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "public_url"
+  },
+  {
+    "table": "uploaded_media",
+    "column": "uploaded_by"
+  },
+  {
+    "table": "community_doubts",
+    "column": "id"
+  },
+  {
+    "table": "community_doubts",
+    "column": "author_id"
+  },
+  {
+    "table": "community_doubts",
+    "column": "subject_id"
+  },
+  {
+    "table": "community_doubts",
+    "column": "exam_id"
+  },
+  {
+    "table": "community_doubts",
+    "column": "title"
+  },
+  {
+    "table": "community_doubts",
+    "column": "body"
+  },
+  {
+    "table": "community_doubts",
+    "column": "tags"
+  },
+  {
+    "table": "community_doubts",
+    "column": "status"
+  },
+  {
+    "table": "community_doubts",
+    "column": "upvotes"
+  },
+  {
+    "table": "community_doubts",
+    "column": "views"
+  },
+  {
+    "table": "community_doubts",
+    "column": "accepted_answer_id"
+  },
+  {
+    "table": "community_doubts",
+    "column": "is_pinned"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "id"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "doubt_id"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "author_id"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "body"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "is_instructor_verified"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "is_accepted"
+  },
+  {
+    "table": "community_doubt_answers",
+    "column": "upvotes"
+  },
+  {
+    "table": "community_doubt_votes",
+    "column": "user_id"
+  },
+  {
+    "table": "community_doubt_votes",
+    "column": "target_id"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "id"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "title_en"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "title_hi"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "category"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "subject_id"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "description_en"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "description_hi"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "is_system"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "is_public"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "created_by"
+  },
+  {
+    "table": "flashcard_decks",
+    "column": "sort_order"
+  },
+  {
+    "table": "flashcards",
+    "column": "id"
+  },
+  {
+    "table": "flashcards",
+    "column": "deck_id"
+  },
+  {
+    "table": "flashcards",
+    "column": "front_en"
+  },
+  {
+    "table": "flashcards",
+    "column": "front_hi"
+  },
+  {
+    "table": "flashcards",
+    "column": "back_en"
+  },
+  {
+    "table": "flashcards",
+    "column": "back_hi"
+  },
+  {
+    "table": "flashcards",
+    "column": "tag"
+  },
+  {
+    "table": "flashcards",
+    "column": "source_ref"
+  },
+  {
+    "table": "flashcards",
+    "column": "sort_order"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "user_id"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "flashcard_id"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "ease_factor"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "interval_days"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "repetitions"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "next_review_date"
+  },
+  {
+    "table": "flashcard_progress",
+    "column": "last_quality"
+  },
+  {
+    "table": "email_logs",
+    "column": "id"
+  },
+  {
+    "table": "email_logs",
+    "column": "recipient_email"
+  },
+  {
+    "table": "email_logs",
+    "column": "subject"
+  },
+  {
+    "table": "email_logs",
+    "column": "category"
+  },
+  {
+    "table": "email_logs",
+    "column": "status"
+  },
+  {
+    "table": "email_logs",
+    "column": "provider_host"
+  },
+  {
+    "table": "email_logs",
+    "column": "error_message"
+  },
+  {
+    "table": "live_battles",
+    "column": "id"
+  },
+  {
+    "table": "live_battles",
+    "column": "test_id"
+  },
+  {
+    "table": "live_battles",
+    "column": "test_series_id"
+  },
+  {
+    "table": "live_battles",
+    "column": "exam_id"
+  },
+  {
+    "table": "live_battles",
+    "column": "title_en"
+  },
+  {
+    "table": "live_battles",
+    "column": "title_hi"
+  },
+  {
+    "table": "live_battles",
+    "column": "description_en"
+  },
+  {
+    "table": "live_battles",
+    "column": "description_hi"
+  },
+  {
+    "table": "live_battles",
+    "column": "access_tier"
+  },
+  {
+    "table": "live_battles",
+    "column": "badge_label_en"
+  },
+  {
+    "table": "live_battles",
+    "column": "badge_label_hi"
+  },
+  {
+    "table": "live_battles",
+    "column": "difficulty"
+  },
+  {
+    "table": "live_battles",
+    "column": "prize_xp"
+  },
+  {
+    "table": "live_battles",
+    "column": "estimated_participants"
+  },
+  {
+    "table": "live_battles",
+    "column": "max_participants"
+  },
+  {
+    "table": "live_battles",
+    "column": "starts_at"
+  },
+  {
+    "table": "live_battles",
+    "column": "ends_at"
+  },
+  {
+    "table": "live_battles",
+    "column": "is_featured"
+  },
+  {
+    "table": "live_battles",
+    "column": "status"
+  },
+  {
+    "table": "live_battles",
+    "column": "created_by"
+  },
+  {
+    "table": "live_battle_registrations",
+    "column": "id"
+  },
+  {
+    "table": "live_battle_registrations",
+    "column": "battle_id"
+  },
+  {
+    "table": "live_battle_registrations",
+    "column": "user_id"
+  },
+  {
+    "table": "live_battle_registrations",
+    "column": "attempt_id"
+  },
+  {
+    "table": "live_battle_registrations",
+    "column": "reminder_enabled"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "id"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "user_id"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "revenue_share_percent"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "payout_method"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "payout_handle"
+  },
+  {
+    "table": "instructor_payout_profiles",
+    "column": "account_holder_name"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "id"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "instructor_user_id"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "period_label"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "gross_revenue_paise"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "net_revenue_paise"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "share_percent"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "requested_paise"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "status"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "payout_method"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "payout_handle"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "reference_note"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "processed_by"
+  },
+  {
+    "table": "instructor_payouts",
+    "column": "paid_at"
+  },
+  {
+    "table": "instructor_payout_items",
+    "column": "id"
+  },
+  {
+    "table": "instructor_payout_items",
+    "column": "payout_id"
+  },
+  {
+    "table": "instructor_payout_items",
+    "column": "earning_id"
+  },
+  {
+    "table": "instructor_payout_items",
+    "column": "amount_paise"
+  }
+] as const;
 export const EXPECTED_MYSQL_INDEXES = [
   {
     "name": "idx_rate_limit_reset",
@@ -868,12 +5250,15 @@ export async function applyMySqlSchemaMigration(database: AsyncDatabase): Promis
   return { applied: true, tables: EXPECTED_MYSQL_TABLES.length, indexes: EXPECTED_MYSQL_INDEXES.length };
 }
 
-export async function verifyMySqlSchemaParity(database: AsyncDatabase): Promise<{ missingTables: string[]; missingIndexes: string[]; complete: boolean }> {
+export async function verifyMySqlSchemaParity(database: AsyncDatabase): Promise<{ missingTables: string[]; missingColumns: string[]; missingIndexes: string[]; complete: boolean }> {
   const tables = await database.query<{ table_name: string }>('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()');
+  const columns = await database.query<{ table_name: string; column_name: string }>('SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = DATABASE()');
   const indexes = await database.query<{ table_name: string; index_name: string }>('SELECT DISTINCT table_name, index_name FROM information_schema.statistics WHERE table_schema = DATABASE()');
   const tableSet = new Set(tables.map(row => String(row.table_name).toLowerCase()));
+  const columnSet = new Set(columns.map(row => `${String(row.table_name).toLowerCase()}.${String(row.column_name).toLowerCase()}`));
   const indexSet = new Set(indexes.map(row => `${String(row.table_name).toLowerCase()}.${String(row.index_name).toLowerCase()}`));
   const missingTables = EXPECTED_MYSQL_TABLES.filter(name => !tableSet.has(name.toLowerCase()));
+  const missingColumns = EXPECTED_MYSQL_COLUMNS.filter(item => !columnSet.has(`${item.table.toLowerCase()}.${item.column.toLowerCase()}`)).map(item => `${item.table}.${item.column}`);
   const missingIndexes = EXPECTED_MYSQL_INDEXES.filter(item => !indexSet.has(`${item.table.toLowerCase()}.${item.name.toLowerCase()}`)).map(item => `${item.table}.${item.name}`);
-  return { missingTables, missingIndexes, complete: missingTables.length === 0 && missingIndexes.length === 0 };
+  return { missingTables, missingColumns, missingIndexes, complete: missingTables.length === 0 && missingColumns.length === 0 && missingIndexes.length === 0 };
 }
