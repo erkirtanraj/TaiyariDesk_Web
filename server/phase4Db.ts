@@ -480,6 +480,44 @@ export function initializePhase4Schema(db: DatabaseSync): void {
       checked_by INTEGER DEFAULT NULL,
       checked_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- 23. Immutable instructor earnings ledger. One source row per paid course order item.
+    CREATE TABLE IF NOT EXISTS instructor_earnings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      instructor_user_id INTEGER NOT NULL,
+      course_id INTEGER NOT NULL,
+      order_id INTEGER NOT NULL,
+      order_item_id INTEGER NOT NULL,
+      student_user_id INTEGER NOT NULL,
+      gross_paise INTEGER NOT NULL,
+      refund_adjustment_paise INTEGER NOT NULL DEFAULT 0,
+      platform_fee_paise INTEGER NOT NULL,
+      net_earning_paise INTEGER NOT NULL,
+      revenue_share_bps INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      available_at TEXT NOT NULL DEFAULT (datetime('now', '+7 days')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(order_item_id),
+      FOREIGN KEY (instructor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+      FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT,
+      FOREIGN KEY (order_item_id) REFERENCES order_items(id) ON DELETE RESTRICT,
+      FOREIGN KEY (student_user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS idx_instructor_earnings_user_status ON instructor_earnings(instructor_user_id, status, available_at);
+
+    -- 24. Payout items attach immutable earning rows to the existing Phase 7 instructor_payouts table.
+    CREATE TABLE IF NOT EXISTS instructor_payout_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payout_id INTEGER NOT NULL,
+      earning_id INTEGER NOT NULL UNIQUE,
+      amount_paise INTEGER NOT NULL,
+      FOREIGN KEY (payout_id) REFERENCES instructor_payouts(id) ON DELETE RESTRICT,
+      FOREIGN KEY (earning_id) REFERENCES instructor_earnings(id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS idx_instructor_payout_items_payout ON instructor_payout_items(payout_id);
+
   `);
 }
 
@@ -504,6 +542,8 @@ export function seedPhase4Database(db: DatabaseSync): void {
     ['referral_reward_type', 'coupon', 'referrals'],
     ['referral_reward_paise', '10000', 'referrals'],
     ['refund_window_days', '7', 'payments'],
+    ['instructor_revenue_share_bps', '7000', 'instructors'],
+    ['instructor_payout_min_paise', '100000', 'instructors'],
   ];
   for (const s of phase4Settings) insertSetting.run(...s);
 
