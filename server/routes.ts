@@ -4,6 +4,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import {
   getActiveDatabasePathInfo,
   getDb,
+  logAudit,
   sqliteRateLimitStore,
   switchDatabasePath,
 } from './db.ts';
@@ -352,12 +353,11 @@ export function createApiRouter() {
   // ---------------------------------------------------------------------------
   // AUTHENTICATION & SECURITY ROUTES
   // ---------------------------------------------------------------------------
-  router.get('/auth/status', async (req: AuthedRequest, res) => {
-    const user = await resolveBearerUser(req);
-    res.json({
+  router.get('/auth/status', (req: AuthedRequest, res, next) => {
+    void resolveBearerUser(req).then((user) => res.json({
       adminSetupRequired: isAdminSetupRequired(),
       user,
-    });
+    })).catch(next);
   });
 
   router.post('/auth/setup-admin', authRateLimit, async (req, res) => {
