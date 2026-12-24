@@ -10,6 +10,7 @@ import {
 } from './db.ts';
 import { fireAndForgetSmtpEmail } from './smtpService.ts';
 import { getAsyncDb } from './database/runtime.ts';
+import { withAuthTransaction } from './database/authTransaction.ts';
 import {
   createPersistentRateLimiter,
   generateOpaqueToken,
@@ -159,6 +160,40 @@ async function loadUserWithRbacAsync(userId: number): Promise<AuthUser | null> {
     roles: rolesRows.map((role) => role.slug), roleLabels: rolesRows,
     permissions: permRows.map((permission) => permission.slug),
   };
+}
+
+async function writeAuthAudit(
+  transaction: import('./database/types.ts').DatabaseExecutor,
+  params: {
+    actorUserId?: number | null; actorEmail?: string; action: string; entityType: string;
+    entityId?: string | number; details?: string; ipAddress?: string;
+  }
+): Promise<void> {
+  await transaction.execute(
+    `INSERT INTO audit_logs (actor_user_id, actor_email, action, entity_type, entity_id, details, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      params.actorUserId ?? null, params.actorEmail ?? 'system', params.action,
+      params.entityType, params.entityId !== undefined ? String(params.entityId) : '',
+      params.details ?? '', params.ipAddress ?? '',
+    ]
+  );
+}
+
+async function createSessionInTransaction(
+  transaction: import('./database/types.ts').DatabaseExecutor,
+  userId: number,
+  req: Request
+): Promise<string> {
+  const rawToken = generateOpaqueToken(32);
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await transaction.execute(
+    `INSERT INTO user_sessions (user_id, token_hash, ip_address, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [userId, tokenHash, getClientIp(req), String(req.headers['user-agent'] || '').slice(0, 200), expiresAt]
+  );
+  return rawToken;
 }
 
 async function writeAuditLogAsync(params: {
@@ -388,9 +423,6 @@ export function createApiRouter() {
   });
 
   router.post('/auth/setup-admin', authRateLimit, async (req, res) => {
-    if (!isAdminSetupRequired()) {
-      return res.status(403).json({ error: 'Super Admin setup has already been completed.' });
-    }
     const { name, email, password } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -403,66 +435,44 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
     const passCheck = validatePasswordStrength(cleanPass);
-    if (!passCheck.valid) {
-      return res.status(400).json({ error: passCheck.message });
-    }
-
-    const db = getDb();
-    const superRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('super_admin') as
-      | { id: number }
-      | undefined;
-    if (!superRole) {
-      return res.status(500).json({ error: 'System roles not initialized.' });
-    }
+    if (!passCheck.valid) return res.status(400).json({ error: passCheck.message });
 
     const passwordHash = await hashPasswordAsync(cleanPass);
     try {
-      db.exec('BEGIN IMMEDIATE');
-      const existingSuper = db
-        .prepare(
-          `SELECT COUNT(*) as c FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = 'super_admin'`
-        )
-        .get() as { c: number };
-      if (existingSuper.c > 0) {
-        db.exec('ROLLBACK');
-        return res.status(403).json({ error: 'Super Admin account already claimed.' });
-      }
+      const result = await withAuthTransaction(async (tx) => {
+        const role = (await tx.query<{ id: number }>('SELECT id FROM roles WHERE slug = ?', ['super_admin']))[0];
+        if (!role) return { kind: 'missing_role' as const };
+        const claimed = await tx.query<{ c: number }>(
+          `SELECT COUNT(*) as c FROM user_roles ur
+           INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = 'super_admin'`
+        );
+        if (Number(claimed[0]?.c || 0) > 0) return { kind: 'claimed' as const };
+        const duplicate = await tx.query<{ id: number }>('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+        if (duplicate.length) return { kind: 'duplicate' as const };
 
-      const dup = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
-      if (dup) {
-        db.exec('ROLLBACK');
-        return res.status(409).json({ error: 'An account with this email already exists.' });
-      }
-
-      const ins = db
-        .prepare(
+        const inserted = await tx.execute(
           `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
-           VALUES (?, ?, '', ?, 'en', 'active', datetime('now'))`
-        )
-        .run(cleanName, cleanEmail, passwordHash);
-
-      const userId = Number(ins.lastInsertRowid);
-      db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, superRole.id);
-      logAudit(db, {
-        actorUserId: userId,
-        actorEmail: cleanEmail,
-        action: 'auth.super_admin_initialized',
-        entityType: 'user',
-        entityId: userId,
-        details: 'First-run Super Admin claimed securely.',
-        ipAddress: getClientIp(req),
+           VALUES (?, ?, '', ?, 'en', 'active', ?)`,
+          [cleanName, cleanEmail, passwordHash, new Date().toISOString()]
+        );
+        const userId = inserted.insertId;
+        await tx.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [userId, role.id]);
+        const token = await createSessionInTransaction(tx, userId, req);
+        await writeAuthAudit(tx, {
+          actorUserId: userId, actorEmail: cleanEmail, action: 'auth.super_admin_initialized',
+          entityType: 'user', entityId: userId, details: 'First-run Super Admin claimed securely.',
+          ipAddress: getClientIp(req),
+        });
+        return { kind: 'created' as const, userId, token };
       });
-      db.exec('COMMIT');
 
-      const token = createSessionForUser(userId, req);
-      const user = loadUserWithRbac(userId);
-      return res.status(201).json({ token, user });
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
+      if (result.kind === 'missing_role') return res.status(500).json({ error: 'System roles not initialized.' });
+      if (result.kind === 'claimed') return res.status(403).json({ error: 'Super Admin account already claimed.' });
+      if (result.kind === 'duplicate') return res.status(409).json({ error: 'An account with this email already exists.' });
+      const user = await loadUserWithRbacAsync(result.userId);
+      if (!user) return res.status(500).json({ error: 'Super Admin account was created but could not be loaded.' });
+      return res.status(201).json({ token: result.token, user });
+    } catch {
       return res.status(500).json({ error: 'Unable to initialize Super Admin account.' });
     }
   });
@@ -478,95 +488,74 @@ export function createApiRouter() {
     if (cleanName.length < 2 || cleanName.length > 100) {
       return res.status(400).json({ error: 'Full name must be between 2 and 100 characters.' });
     }
-    if (!validateEmail(cleanEmail)) {
-      return res.status(400).json({ error: 'Please provide a valid email address.' });
-    }
+    if (!validateEmail(cleanEmail)) return res.status(400).json({ error: 'Please provide a valid email address.' });
     const passCheck = validatePasswordStrength(cleanPass);
-    if (!passCheck.valid) {
-      return res.status(400).json({ error: passCheck.message });
-    }
-
-    const db = getDb();
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
-    if (existing) {
-      return res.status(409).json({ error: 'This email is already registered. Please sign in instead.' });
-    }
-
-    const studentRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('student') as
-      | { id: number }
-      | undefined;
-    if (!studentRole) {
-      return res.status(500).json({ error: 'Student role missing in database.' });
-    }
-
-    let validTargetExamId: number | null = null;
-    if (target_exam_id) {
-      const ex = db.prepare('SELECT id FROM exams WHERE id = ?').get(Number(target_exam_id)) as
-        | { id: number }
-        | undefined;
-      if (ex) validTargetExamId = ex.id;
-    }
+    if (!passCheck.valid) return res.status(400).json({ error: passCheck.message });
 
     const rawVerifyToken = generateOpaqueToken(24);
     const verifyExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const passwordHash = await hashPasswordAsync(cleanPass);
-
     try {
-      db.exec('BEGIN IMMEDIATE');
-      const ins = db
-        .prepare(
+      const result = await withAuthTransaction(async (tx) => {
+        const existing = await tx.query<{ id: number }>('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+        if (existing.length) return { kind: 'duplicate' as const };
+        const role = (await tx.query<{ id: number }>('SELECT id FROM roles WHERE slug = ?', ['student']))[0];
+        if (!role) return { kind: 'missing_role' as const };
+
+        let targetExamId: number | null = null;
+        const requestedExamId = Number(target_exam_id);
+        if (target_exam_id !== undefined && target_exam_id !== null && target_exam_id !== '') {
+          if (Number.isSafeInteger(requestedExamId) && requestedExamId > 0) {
+            const exam = (await tx.query<{ id: number }>('SELECT id FROM exams WHERE id = ?', [requestedExamId]))[0];
+            if (exam) targetExamId = exam.id;
+          }
+        }
+
+        const inserted = await tx.execute(
           `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status)
-           VALUES (?, ?, ?, ?, ?, 'active')`
-        )
-        .run(cleanName, cleanEmail, cleanPhone, passwordHash, locale);
-      const userId = Number(ins.lastInsertRowid);
-
-      db.prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)').run(userId, studentRole.id);
-      db.prepare(
-        `INSERT INTO student_profiles (user_id, target_exam_id) VALUES (?, ?)`
-      ).run(userId, validTargetExamId);
-      db.prepare(
-        `INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)`
-      ).run(userId, hashToken(rawVerifyToken), verifyExpires);
-      db.prepare(
-        `INSERT INTO notifications (user_id, title_en, title_hi, body_en, body_hi)
-         VALUES (?, ?, ?, ?, ?)`
-      ).run(
-        userId,
-        'Welcome to TaiyariDesk!',
-        'तैयारीडेस्क में आपका स्वागत है!',
-        'Verify your email address and choose your target exam syllabus to personalize your preparation dashboard.',
-        'अपना ईमेल पता सत्यापित करें और अपनी तैयारी को व्यवस्थित करने के लिए लक्षित परीक्षा चुनें।'
-      );
-
-      logAudit(db, {
-        actorUserId: userId,
-        actorEmail: cleanEmail,
-        action: 'auth.registered',
-        entityType: 'user',
-        entityId: userId,
-        details: 'New student account registered.',
-        ipAddress: getClientIp(req),
+           VALUES (?, ?, ?, ?, ?, 'active')`,
+          [cleanName, cleanEmail, cleanPhone, passwordHash, locale]
+        );
+        const userId = inserted.insertId;
+        await tx.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [userId, role.id]);
+        await tx.execute('INSERT INTO student_profiles (user_id, target_exam_id) VALUES (?, ?)', [userId, targetExamId]);
+        await tx.execute(
+          'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+          [userId, hashToken(rawVerifyToken), verifyExpires]
+        );
+        await tx.execute(
+          `INSERT INTO notifications (user_id, title_en, title_hi, body_en, body_hi)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            userId, 'Welcome to TaiyariDesk!', 'तैयारीडेस्क में आपका स्वागत है!',
+            'Verify your email address and choose your target exam syllabus to personalize your preparation dashboard.',
+            'अपना ईमेल पता सत्यापित करें और अपनी तैयारी को व्यवस्थित करने के लिए लक्षित परीक्षा चुनें।',
+          ]
+        );
+        const token = await createSessionInTransaction(tx, userId, req);
+        await writeAuthAudit(tx, {
+          actorUserId: userId, actorEmail: cleanEmail, action: 'auth.registered',
+          entityType: 'user', entityId: userId, details: 'New student account registered.',
+          ipAddress: getClientIp(req),
+        });
+        return { kind: 'created' as const, userId, token };
       });
-      db.exec('COMMIT');
+
+      if (result.kind === 'duplicate') {
+        return res.status(409).json({ error: 'This email is already registered. Please sign in instead.' });
+      }
+      if (result.kind === 'missing_role') return res.status(500).json({ error: 'Student role missing in database.' });
 
       if (referral_code) {
-        attributeReferralOnRegistration(userId, String(referral_code));
+        try { attributeReferralOnRegistration(result.userId, String(referral_code)); } catch { /* referral attribution is non-critical */ }
       }
-
-      const token = createSessionForUser(userId, req);
-      const user = loadUserWithRbac(userId);
+      const user = await loadUserWithRbacAsync(result.userId);
+      if (!user) return res.status(500).json({ error: 'Registration completed but account could not be loaded.' });
       return res.status(201).json({
-        token,
-        user,
+        token: result.token, user,
         verificationToken: !isMailConfigured() ? rawVerifyToken : undefined,
       });
     } catch {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
       return res.status(500).json({ error: 'Registration failed. Please try again.' });
     }
   });
@@ -576,116 +565,135 @@ export function createApiRouter() {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPass = String(password || '');
     const ip = getClientIp(req);
-
     if (!validateEmail(cleanEmail) || !cleanPass) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    const db = getDb();
-
-    // Per-account brute-force protection: temporarily throttle after 8 failed attempts in 15 minutes
-    const recentFailures = (
-      db
-        .prepare(
-          `SELECT COUNT(*) as c FROM login_attempts
-           WHERE email = ? AND succeeded = 0 AND attempted_at >= datetime('now', '-15 minutes')`
-        )
-        .get(cleanEmail) as { c: number }
-    ).c;
-    if (recentFailures >= 8) {
-      res.setHeader('Retry-After', '900');
-      logAudit(db, {
-        actorEmail: cleanEmail,
-        action: 'auth.login_throttled',
-        entityType: 'user',
-        details: `Blocked after ${recentFailures} failed attempts in 15 minutes.`,
-        ipAddress: ip,
-      });
-      return res.status(429).json({
-        error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.',
-      });
-    }
-
-    // Authoritative server-side env admin password override (if configured in environment)
     const envAdmin = getEnvBootstrapAdmin();
-    if (envAdmin && cleanEmail === envAdmin.email) {
-      if (!verifySecretTimingSafe(cleanPass, envAdmin.password)) {
-        db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)`).run(cleanEmail, ip);
-        return res.status(401).json({ error: 'Invalid email or password.' });
-      }
-      const superRole = db.prepare('SELECT id FROM roles WHERE slug = ?').get('super_admin') as
-        | { id: number }
-        | undefined;
-      let existing = db
-        .prepare('SELECT id, status FROM users WHERE email = ?')
-        .get(cleanEmail) as { id: number; status: string } | undefined;
-      let adminUserId: number;
-      if (!existing) {
-        const adminHash = await hashPasswordAsync(envAdmin.password);
-        const ins = db
-          .prepare(
-            `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
-             VALUES (?, ?, ?, ?, 'en', 'active', datetime('now'))`
-          )
-          .run('TaiyariDesk Super Admin', cleanEmail, '+91 80024 19000', adminHash);
-        adminUserId = Number(ins.lastInsertRowid);
-      } else {
-        if (existing.status !== 'active') {
-          return res.status(403).json({ error: 'This account is currently suspended. Contact support.' });
-        }
-        adminUserId = existing.id;
-      }
-      if (superRole) {
-        db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(adminUserId, superRole.id);
-      }
-      db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)`).run(cleanEmail, ip);
-      logAudit(db, {
-        actorUserId: adminUserId,
-        actorEmail: cleanEmail,
-        action: 'auth.login',
-        entityType: 'user',
-        entityId: adminUserId,
-        details: 'Super Admin signed in via unified Sign In.',
-        ipAddress: ip,
+    const isEnvAdminLogin = Boolean(envAdmin && cleanEmail === envAdmin.email);
+    if (isEnvAdminLogin && !verifySecretTimingSafe(cleanPass, envAdmin!.password)) {
+      const failures = await withAuthTransaction(async (tx) => {
+        const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+        const recent = await tx.query<{ c: number }>(
+          'SELECT COUNT(*) as c FROM login_attempts WHERE email = ? AND succeeded = 0 AND attempted_at >= ?',
+          [cleanEmail, cutoff]
+        );
+        await tx.execute('INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)', [cleanEmail, ip]);
+        return Number(recent[0]?.c || 0);
       });
-      const token = createSessionForUser(adminUserId, req);
-      const user = loadUserWithRbac(adminUserId);
-      return res.json({ token, user });
-    }
-
-    const row = db
-      .prepare('SELECT id, password_hash, status FROM users WHERE email = ?')
-      .get(cleanEmail) as { id: number; password_hash: string; status: string } | undefined;
-
-    const passwordValid = row ? await verifyPasswordAsync(cleanPass, row.password_hash) : false;
-    if (!row || !passwordValid) {
-      db.prepare(
-        `INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)`
-      ).run(cleanEmail, ip);
+      if (failures >= 8) {
+        res.setHeader('Retry-After', '900');
+        return res.status(429).json({ error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.' });
+      }
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    if (row.status !== 'active') {
+    if (isEnvAdminLogin) {
+      const adminHash = await hashPasswordAsync(envAdmin!.password);
+      const result = await withAuthTransaction(async (tx) => {
+        const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+        const recent = await tx.query<{ c: number }>(
+          'SELECT COUNT(*) as c FROM login_attempts WHERE email = ? AND succeeded = 0 AND attempted_at >= ?',
+          [cleanEmail, cutoff]
+        );
+        if (Number(recent[0]?.c || 0) >= 8) return { kind: 'throttled' as const };
+        const existing = (await tx.query<{ id: number; status: string }>(
+          'SELECT id, status FROM users WHERE email = ?', [cleanEmail]
+        ))[0];
+        const role = (await tx.query<{ id: number }>('SELECT id FROM roles WHERE slug = ?', ['super_admin']))[0];
+        if (!role) return { kind: 'missing_role' as const };
+
+        let userId: number;
+        if (!existing) {
+          const inserted = await tx.execute(
+            `INSERT INTO users (name, email, phone, password_hash, preferred_locale, status, email_verified_at)
+             VALUES (?, ?, '', ?, 'en', 'active', ?)`,
+            ['TaiyariDesk Super Admin', cleanEmail, adminHash, new Date().toISOString()]
+          );
+          userId = inserted.insertId;
+          await tx.execute('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [userId, role.id]);
+        } else {
+          if (existing.status !== 'active') return { kind: 'suspended' as const };
+          const hasAdminRole = (await tx.query<{ user_id: number }>(
+            'SELECT user_id FROM user_roles WHERE user_id = ? AND role_id = ?', [existing.id, role.id]
+          )).length > 0;
+          if (!hasAdminRole) return { kind: 'role_conflict' as const };
+          userId = existing.id;
+        }
+
+        await tx.execute('INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)', [cleanEmail, ip]);
+        const token = await createSessionInTransaction(tx, userId, req);
+        await writeAuthAudit(tx, {
+          actorUserId: userId, actorEmail: cleanEmail, action: 'auth.login', entityType: 'user',
+          entityId: userId, details: 'Super Admin signed in via environment bootstrap credential.', ipAddress: ip,
+        });
+        return { kind: 'success' as const, userId, token };
+      });
+      if (result.kind === 'throttled') {
+        res.setHeader('Retry-After', '900');
+        return res.status(429).json({ error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.' });
+      }
+      if (result.kind === 'missing_role') return res.status(500).json({ error: 'System roles not initialized.' });
+      if (result.kind === 'suspended') return res.status(403).json({ error: 'This account is currently suspended. Contact support.' });
+      if (result.kind === 'role_conflict') return res.status(409).json({ error: 'The configured bootstrap email belongs to a non-admin account. Use a dedicated admin email.' });
+      const user = await loadUserWithRbacAsync(result.userId);
+      if (!user) return res.status(500).json({ error: 'Unable to load administrator account.' });
+      return res.json({ token: result.token, user });
+    }
+
+    const initial = (await getAsyncDb().query<{ id: number; password_hash: string; status: string }>(
+      'SELECT id, password_hash, status FROM users WHERE email = ?', [cleanEmail]
+    ))[0];
+    const passwordValid = initial ? await verifyPasswordAsync(cleanPass, initial.password_hash) : false;
+    if (!initial || !passwordValid) {
+      const outcome = await withAuthTransaction(async (tx) => {
+        const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+        const recent = await tx.query<{ c: number }>(
+          'SELECT COUNT(*) as c FROM login_attempts WHERE email = ? AND succeeded = 0 AND attempted_at >= ?',
+          [cleanEmail, cutoff]
+        );
+        await tx.execute('INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 0)', [cleanEmail, ip]);
+        return Number(recent[0]?.c || 0);
+      });
+      if (outcome >= 8) {
+        res.setHeader('Retry-After', '900');
+        return res.status(429).json({ error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.' });
+      }
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    if (initial.status !== 'active') {
       return res.status(403).json({ error: 'This account is currently suspended. Contact support.' });
     }
 
-    db.prepare(`INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)`).run(
-      cleanEmail,
-      ip
-    );
-    logAudit(db, {
-      actorUserId: row.id,
-      actorEmail: cleanEmail,
-      action: 'auth.login',
-      entityType: 'user',
-      entityId: row.id,
-      details: 'User signed in.',
-      ipAddress: ip,
+    const result = await withAuthTransaction(async (tx) => {
+      const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      const recent = await tx.query<{ c: number }>(
+        'SELECT COUNT(*) as c FROM login_attempts WHERE email = ? AND succeeded = 0 AND attempted_at >= ?',
+        [cleanEmail, cutoff]
+      );
+      if (Number(recent[0]?.c || 0) >= 8) return { kind: 'throttled' as const };
+      const current = (await tx.query<{ id: number; password_hash: string; status: string }>(
+        'SELECT id, password_hash, status FROM users WHERE id = ?', [initial.id]
+      ))[0];
+      if (!current || current.status !== 'active' || current.password_hash !== initial.password_hash) {
+        return { kind: 'credentials_changed' as const };
+      }
+      await tx.execute('INSERT INTO login_attempts (email, ip_address, succeeded) VALUES (?, ?, 1)', [cleanEmail, ip]);
+      const token = await createSessionInTransaction(tx, current.id, req);
+      await writeAuthAudit(tx, {
+        actorUserId: current.id, actorEmail: cleanEmail, action: 'auth.login', entityType: 'user',
+        entityId: current.id, details: 'User signed in.', ipAddress: ip,
+      });
+      return { kind: 'success' as const, userId: current.id, token };
     });
-
-    const token = createSessionForUser(row.id, req);
-    const user = loadUserWithRbac(row.id);
-    return res.json({ token, user });
+    if (result.kind === 'throttled') {
+      res.setHeader('Retry-After', '900');
+      return res.status(429).json({ error: 'Too many failed sign-in attempts for this account. Please try again in 15 minutes.' });
+    }
+    if (result.kind === 'credentials_changed') return res.status(401).json({ error: 'Invalid email or password.' });
+    const user = await loadUserWithRbacAsync(result.userId);
+    if (!user) return res.status(500).json({ error: 'Unable to load account after sign in.' });
+    return res.json({ token: result.token, user });
   });
 
   router.post('/auth/logout', requireAuth, async (req: AuthedRequest, res) => {
@@ -707,101 +715,84 @@ export function createApiRouter() {
     return res.json({ ok: true });
   });
 
-  router.post('/auth/verify-email', (req, res) => {
+  router.post('/auth/verify-email', async (req, res) => {
     const rawToken = String(req.body?.token || '').trim();
-    if (!rawToken) {
-      return res.status(400).json({ error: 'Verification token is required.' });
-    }
-    const db = getDb();
-    const record = db
-      .prepare('SELECT id, user_id, expires_at FROM email_verifications WHERE token_hash = ?')
-      .get(hashToken(rawToken)) as { id: number; user_id: number; expires_at: string } | undefined;
-
-    if (!record || new Date(record.expires_at).getTime() <= Date.now()) {
-      return res.status(400).json({ error: 'Verification token is invalid or has expired.' });
-    }
-
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`UPDATE users SET email_verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(
-        record.user_id
+    if (!rawToken) return res.status(400).json({ error: 'Verification token is required.' });
+    const tokenHash = hashToken(rawToken);
+    const result = await withAuthTransaction(async (tx) => {
+      const record = (await tx.query<{ id: number; user_id: number; expires_at: string }>(
+        'SELECT id, user_id, expires_at FROM email_verifications WHERE token_hash = ?', [tokenHash]
+      ))[0];
+      if (!record || new Date(record.expires_at).getTime() <= Date.now()) return { kind: 'invalid' as const };
+      const user = (await tx.query<{ email: string }>('SELECT email FROM users WHERE id = ?', [record.user_id]))[0];
+      if (!user) return { kind: 'invalid' as const };
+      await tx.execute(
+        "UPDATE users SET email_verified_at = ?, updated_at = ? WHERE id = ?",
+        [new Date().toISOString(), new Date().toISOString(), record.user_id]
       );
-      db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(record.user_id);
-      const user = loadUserWithRbac(record.user_id);
-      logAudit(db, {
-        actorUserId: record.user_id,
-        actorEmail: user?.email || 'unknown',
-        action: 'auth.email_verified',
-        entityType: 'user',
-        entityId: record.user_id,
-        details: 'Email verified via token.',
+      await tx.execute('DELETE FROM email_verifications WHERE id = ?', [record.id]);
+      await writeAuthAudit(tx, {
+        actorUserId: record.user_id, actorEmail: user.email, action: 'auth.email_verified',
+        entityType: 'user', entityId: record.user_id, details: 'Email verified via single-use token.',
         ipAddress: getClientIp(req),
       });
-      db.exec('COMMIT');
-      return res.json({ ok: true, user });
-    } catch {
-      db.exec('ROLLBACK');
-      return res.status(500).json({ error: 'Failed to verify email.' });
-    }
+      return { kind: 'verified' as const, userId: record.user_id };
+    });
+    if (result.kind === 'invalid') return res.status(400).json({ error: 'Verification token is invalid or has expired.' });
+    const user = await loadUserWithRbacAsync(result.userId);
+    return res.json({ ok: true, user });
   });
 
-  router.post('/auth/resend-verification', requireAuth, (req: AuthedRequest, res) => {
-    const db = getDb();
+  router.post('/auth/resend-verification', requireAuth, async (req: AuthedRequest, res) => {
     const userId = req.user!.id;
     const rawVerifyToken = generateOpaqueToken(24);
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(userId);
-    db.prepare(
-      'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
-    ).run(userId, hashToken(rawVerifyToken), expiresAt);
-    return res.json({
-      ok: true,
-      verificationToken: !isMailConfigured() ? rawVerifyToken : undefined,
+    await withAuthTransaction(async (tx) => {
+      await tx.execute('DELETE FROM email_verifications WHERE user_id = ?', [userId]);
+      await tx.execute(
+        'INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+        [userId, hashToken(rawVerifyToken), expiresAt]
+      );
+      await writeAuthAudit(tx, {
+        actorUserId: userId, actorEmail: req.user!.email, action: 'auth.email_verification_resent',
+        entityType: 'user', entityId: userId, ipAddress: getClientIp(req),
+      });
     });
+    return res.json({ ok: true, verificationToken: !isMailConfigured() ? rawVerifyToken : undefined });
   });
 
-  router.post('/auth/forgot-password', authRateLimit, (req, res) => {
+  router.post('/auth/forgot-password', authRateLimit, async (req, res) => {
     const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-    if (!validateEmail(cleanEmail)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
-    }
-    const db = getDb();
-    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail) as
-      | { id: number }
-      | undefined;
+    if (!validateEmail(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+
+    const rawToken = generateOpaqueToken(24);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const result = await withAuthTransaction(async (tx) => {
+      const user = (await tx.query<{ id: number }>('SELECT id FROM users WHERE email = ?', [cleanEmail]))[0];
+      if (!user) return { userId: null as number | null };
+      await tx.execute('DELETE FROM password_resets WHERE user_id = ?', [user.id]);
+      await tx.execute(
+        'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)',
+        [user.id, hashToken(rawToken), expiresAt]
+      );
+      await writeAuthAudit(tx, {
+        actorUserId: user.id, actorEmail: cleanEmail, action: 'auth.password_reset_requested',
+        entityType: 'user', entityId: user.id, ipAddress: getClientIp(req),
+      });
+      return { userId: user.id };
+    });
 
     let previewResetToken: string | undefined;
-    if (user) {
-      const rawToken = generateOpaqueToken(24);
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
-      db.prepare(
-        'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)'
-      ).run(user.id, hashToken(rawToken), expiresAt);
-      logAudit(db, {
-        actorUserId: user.id,
-        actorEmail: cleanEmail,
-        action: 'auth.password_reset_requested',
-        entityType: 'user',
-        entityId: user.id,
-        ipAddress: getClientIp(req),
+    if (result.userId !== null) {
+      if (!isMailConfigured()) previewResetToken = rawToken;
+      else fireAndForgetSmtpEmail({
+        to: cleanEmail, category: 'password_reset', subject: 'TaiyariDesk Password Reset Code',
+        text: `Your TaiyariDesk password reset code is: ${rawToken}\n\nThis code expires in 60 minutes.`,
+        html: `<p>Your TaiyariDesk password reset code is:</p><p style="font-size:18px;font-weight:700;letter-spacing:1px;color:#1d4ed8;">${rawToken}</p><p>This code expires in 60 minutes. If you did not request this, you can safely ignore this email.</p>`,
       });
-      if (!isMailConfigured()) {
-        previewResetToken = rawToken;
-      } else {
-        fireAndForgetSmtpEmail({
-          to: cleanEmail,
-          category: 'password_reset',
-          subject: 'TaiyariDesk Password Reset Code',
-          text: `Your TaiyariDesk password reset code is: ${rawToken}\n\nThis code expires in 60 minutes.`,
-          html: `<p>Your TaiyariDesk password reset code is:</p><p style="font-size:18px;font-weight:700;letter-spacing:1px;color:#1d4ed8;">${rawToken}</p><p>This code expires in 60 minutes. If you did not request this, you can safely ignore this email.</p>`,
-        });
-      }
     }
-
     return res.json({
-      ok: true,
-      message: 'If an account matches that email, a password reset code has been issued.',
+      ok: true, message: 'If an account matches that email, a password reset code has been issued.',
       resetToken: previewResetToken,
     });
   });
@@ -810,79 +801,60 @@ export function createApiRouter() {
     const rawToken = String(req.body?.token || '').trim();
     const newPassword = String(req.body?.password || '');
     const passCheck = validatePasswordStrength(newPassword);
-    if (!passCheck.valid) {
-      return res.status(400).json({ error: passCheck.message });
-    }
-    if (!rawToken) {
-      return res.status(400).json({ error: 'Reset token is required.' });
-    }
-
-    const db = getDb();
-    const record = db
-      .prepare('SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?')
-      .get(hashToken(rawToken)) as
-      | { id: number; user_id: number; expires_at: string; used_at: string | null }
-      | undefined;
-
-    if (!record || record.used_at || new Date(record.expires_at).getTime() <= Date.now()) {
-      return res.status(400).json({ error: 'Reset code is invalid or expired.' });
-    }
+    if (!passCheck.valid) return res.status(400).json({ error: passCheck.message });
+    if (!rawToken) return res.status(400).json({ error: 'Reset token is required.' });
 
     const newHash = await hashPasswordAsync(newPassword);
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        newHash,
-        record.user_id
+    const tokenHash = hashToken(rawToken);
+    const result = await withAuthTransaction(async (tx) => {
+      const record = (await tx.query<{ id: number; user_id: number; expires_at: string; used_at: string | null }>(
+        'SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?', [tokenHash]
+      ))[0];
+      if (!record || record.used_at || new Date(record.expires_at).getTime() <= Date.now()) return { kind: 'invalid' as const };
+      const updated = await tx.execute(
+        'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL',
+        [new Date().toISOString(), record.id]
       );
-      db.prepare(`UPDATE password_resets SET used_at = datetime('now') WHERE id = ?`).run(record.id);
-      db.prepare('DELETE FROM user_sessions WHERE user_id = ?').run(record.user_id);
-      logAudit(db, {
-        actorUserId: record.user_id,
-        actorEmail: 'password-reset',
-        action: 'auth.password_reset_completed',
-        entityType: 'user',
-        entityId: record.user_id,
-        ipAddress: getClientIp(req),
+      if (updated.affectedRows !== 1) return { kind: 'invalid' as const };
+      await tx.execute('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [newHash, new Date().toISOString(), record.user_id]);
+      await tx.execute('DELETE FROM user_sessions WHERE user_id = ?', [record.user_id]);
+      await writeAuthAudit(tx, {
+        actorUserId: record.user_id, actorEmail: 'password-reset', action: 'auth.password_reset_completed',
+        entityType: 'user', entityId: record.user_id, ipAddress: getClientIp(req),
       });
-      db.exec('COMMIT');
-      return res.json({ ok: true });
-    } catch {
-      db.exec('ROLLBACK');
-      return res.status(500).json({ error: 'Failed to reset password.' });
-    }
+      return { kind: 'success' as const };
+    });
+    if (result.kind === 'invalid') return res.status(400).json({ error: 'Reset code is invalid or expired.' });
+    return res.json({ ok: true });
   });
 
   router.post('/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
     const passCheck = validatePasswordStrength(newPassword);
-    if (!passCheck.valid) {
-      return res.status(400).json({ error: passCheck.message });
-    }
+    if (!passCheck.valid) return res.status(400).json({ error: passCheck.message });
 
-    const db = getDb();
-    const row = db
-      .prepare('SELECT password_hash FROM users WHERE id = ?')
-      .get(req.user!.id) as { password_hash: string } | undefined;
-
-    if (!row || !(await verifyPasswordAsync(currentPassword, row.password_hash))) {
+    const initial = (await getAsyncDb().query<{ password_hash: string }>(
+      'SELECT password_hash FROM users WHERE id = ?', [req.user!.id]
+    ))[0];
+    if (!initial || !(await verifyPasswordAsync(currentPassword, initial.password_hash))) {
       return res.status(400).json({ error: 'Current password is incorrect.' });
     }
-
     const nextHash = await hashPasswordAsync(newPassword);
-    db.prepare(`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
-      nextHash,
-      req.user!.id
-    );
-    logAudit(db, {
-      actorUserId: req.user!.id,
-      actorEmail: req.user!.email,
-      action: 'auth.password_changed',
-      entityType: 'user',
-      entityId: req.user!.id,
-      ipAddress: getClientIp(req),
+    const result = await withAuthTransaction(async (tx) => {
+      const current = (await tx.query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = ?', [req.user!.id]
+      ))[0];
+      if (!current || current.password_hash !== initial.password_hash) return false;
+      await tx.execute('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [nextHash, new Date().toISOString(), req.user!.id]);
+      await tx.execute('DELETE FROM user_sessions WHERE user_id = ? AND token_hash <> ?', [req.user!.id, req.sessionTokenHash || '']);
+      await writeAuthAudit(tx, {
+        actorUserId: req.user!.id, actorEmail: req.user!.email, action: 'auth.password_changed',
+        entityType: 'user', entityId: req.user!.id, ipAddress: getClientIp(req),
+      });
+      return true;
     });
+    if (!result) return res.status(409).json({ error: 'Password changed in another session. Please sign in again.' });
     return res.json({ ok: true });
   });
 
@@ -891,36 +863,30 @@ export function createApiRouter() {
       return res.status(403).json({ error: 'Super Admin accounts cannot be self-deleted.' });
     }
     const password = String(req.body?.password || '');
-    const db = getDb();
-    const row = db
-      .prepare('SELECT password_hash FROM users WHERE id = ?')
-      .get(req.user!.id) as { password_hash: string } | undefined;
-
-    if (!row || !(await verifyPasswordAsync(password, row.password_hash))) {
+    const initial = (await getAsyncDb().query<{ password_hash: string }>(
+      'SELECT password_hash FROM users WHERE id = ?', [req.user!.id]
+    ))[0];
+    if (!initial || !(await verifyPasswordAsync(password, initial.password_hash))) {
       return res.status(400).json({ error: 'Please confirm your current password to delete your account.' });
     }
 
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      logAudit(db, {
-        actorUserId: req.user!.id,
-        actorEmail: req.user!.email,
-        action: 'auth.account_deleted',
-        entityType: 'user',
-        entityId: req.user!.id,
-        details: 'Student requested account deletion.',
+    const result = await withAuthTransaction(async (tx) => {
+      const current = (await tx.query<{ password_hash: string }>(
+        'SELECT password_hash FROM users WHERE id = ?', [req.user!.id]
+      ))[0];
+      if (!current || current.password_hash !== initial.password_hash) return false;
+      await writeAuthAudit(tx, {
+        actorUserId: req.user!.id, actorEmail: req.user!.email, action: 'auth.account_deleted',
+        entityType: 'user', entityId: req.user!.id, details: 'Student requested account deletion.',
         ipAddress: getClientIp(req),
       });
-      db.prepare('DELETE FROM users WHERE id = ?').run(req.user!.id);
-      db.exec('COMMIT');
-      return res.json({ ok: true });
-    } catch {
-      db.exec('ROLLBACK');
-      return res.status(500).json({ error: 'Could not delete account.' });
-    }
+      await tx.execute('DELETE FROM users WHERE id = ?', [req.user!.id]);
+      return true;
+    });
+    if (!result) return res.status(409).json({ error: 'Account changed in another session. Please sign in again.' });
+    return res.json({ ok: true });
   });
 
-  // ---------------------------------------------------------------------------
   // PUBLIC PORTAL ROUTES (DATABASE-DRIVEN)
   // ---------------------------------------------------------------------------
   router.get('/public/bootstrap', (_req, res) => {
