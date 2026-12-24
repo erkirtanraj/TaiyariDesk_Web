@@ -163,6 +163,43 @@ export function clampWatchDeltaSeconds(params: {
 }
 
 /**
+ * Evaluate lesson completion using the configured server-side rule.
+ * Client-reported playback position is a resume hint, never proof of watched time.
+ */
+export function evaluateLessonCompletion(params: {
+  completionRule: string;
+  durationSeconds: number;
+  watchedSeconds: number;
+  maxPositionSeconds: number;
+  markCompleted: boolean;
+  assignmentSubmitted: boolean;
+  testPassed: boolean;
+  previouslyCompleted?: boolean;
+}): { completionPercent: number; completed: boolean } {
+  if (params.previouslyCompleted) return { completionPercent: 100, completed: true };
+
+  const duration = Math.max(1, Number.isFinite(params.durationSeconds) ? params.durationSeconds : 1);
+  const watched = Math.max(0, Number.isFinite(params.watchedSeconds) ? params.watchedSeconds : 0);
+  const position = Math.max(0, Number.isFinite(params.maxPositionSeconds) ? params.maxPositionSeconds : 0);
+  const watchedPercent = Math.min(100, Math.round((watched / duration) * 1000) / 10);
+  const positionPercent = Math.min(100, Math.round((position / duration) * 1000) / 10);
+
+  switch (params.completionRule) {
+    case 'watch_80':
+      return { completionPercent: watchedPercent, completed: watchedPercent >= 80 };
+    case 'submit_assignment':
+      return { completionPercent: params.assignmentSubmitted ? 100 : 0, completed: params.assignmentSubmitted };
+    case 'pass_test':
+      return { completionPercent: params.testPassed ? 100 : 0, completed: params.testPassed };
+    case 'view_or_complete':
+    default: {
+      const completed = params.markCompleted || positionPercent >= 95;
+      return { completionPercent: completed ? 100 : positionPercent, completed };
+    }
+  }
+}
+
+/**
  * Deterministic course completion & resume pointer rollup.
  */
 export function computeCourseCompletion(
