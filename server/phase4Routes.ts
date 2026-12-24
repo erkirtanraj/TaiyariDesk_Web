@@ -23,6 +23,7 @@ import {
   type TaxConfig,
 } from './paymentEngine.ts';
 import { enrollStudentInCourse } from './phase3Routes.ts';
+import { calculateInstructorRevenueSplit, isPayoutEligible, validatePayoutSettlement } from './instructorPayoutEngine.ts';
 import {
   getClientIp,
   requireAuth,
@@ -917,9 +918,10 @@ function settlePaidOrderTransactionally(params: {
           .get(item.product_id) as { instructor_user_id: number | null } | undefined;
         if (courseOwner?.instructor_user_id) {
           const shareBpsRaw = Number(getSetting('instructor_revenue_share_bps', '7000'));
-          const shareBps = Number.isFinite(shareBpsRaw) ? Math.max(0, Math.min(10000, Math.floor(shareBpsRaw))) : 7000;
-          const grossPaise = Math.max(0, Math.round(Number(item.taxable_paise || item.final_paise || 0)));
-          const netPaise = Math.floor((grossPaise * shareBps) / 10000);
+          const shareBps = Number.isSafeInteger(shareBpsRaw) && shareBpsRaw >= 0 && shareBpsRaw <= 10000 ? shareBpsRaw : 7000;
+          const grossPaiseRaw = Number(item.taxable_paise ?? item.final_paise ?? 0);
+          const grossPaise = Number.isSafeInteger(grossPaiseRaw) && grossPaiseRaw >= 0 ? grossPaiseRaw : 0;
+          const split = calculateInstructorRevenueSplit(grossPaise, shareBps);
           db.prepare(
             `INSERT OR IGNORE INTO instructor_earnings
              (instructor_user_id, course_id, order_id, order_item_id, student_user_id, gross_paise,
@@ -932,8 +934,8 @@ function settlePaidOrderTransactionally(params: {
             item.id,
             userId,
             grossPaise,
-            grossPaise - netPaise,
-            netPaise,
+            split.platformFeePaise,
+            split.instructorNetPaise,
             shareBps
           );
         }
@@ -2483,7 +2485,7 @@ export function createPhase4Router() {
          FROM instructor_earnings WHERE instructor_user_id = ? AND status = 'pending'
            AND available_at <= datetime('now')`
       ).get(user.id) as { total: number }).total;
-      if (available < minPaise) {
+      if (!isPayoutEligible(available, minPaise)) {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Available earnings have not reached the payout minimum.', available_paise: available, minimum_paise: minPaise });
       }
@@ -2537,12 +2539,17 @@ export function createPhase4Router() {
         db.exec('ROLLBACK');
         return res.status(404).json({ error: 'Payout request not found.' });
       }
-      if (payout.status !== 'requested') {
-        db.exec('ROLLBACK');
-        return res.status(409).json({ error: 'Only requested payouts can be marked paid.', status: payout.status });
-      }
       const itemTotal = (db.prepare('SELECT COALESCE(SUM(amount_paise), 0) AS total FROM instructor_payout_items WHERE payout_id = ?').get(payoutId) as { total: number }).total;
-      if (itemTotal !== payout.amount_paise || itemTotal <= 0) throw new Error('Payout ledger total does not match the payout amount.');
+      const settlementCheck = validatePayoutSettlement({
+        payoutAmountPaise: payout.amount_paise,
+        ledgerAmountPaise: itemTotal,
+        status: payout.status,
+        reference,
+      });
+      if (!settlementCheck.valid) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: settlementCheck.reason, status: payout.status });
+      }
       db.prepare(
         `UPDATE instructor_payouts SET status = 'paid', payout_reference = ?, payment_method = ?,
          processed_by = ?, processed_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'requested'`
