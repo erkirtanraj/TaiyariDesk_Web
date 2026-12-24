@@ -1450,6 +1450,7 @@ export function createPhase3Router() {
       assignmentSubmitted,
       testPassed,
       previouslyCompleted: existing?.status === 'completed',
+      previousCompletionPercent: Number(existing?.completion_percent || 0),
     });
     const computedPct = completion.completionPercent;
     const nextStatus = completion.completed ? 'completed' : 'in_progress';
